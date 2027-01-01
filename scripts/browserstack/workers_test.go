@@ -1,3 +1,5 @@
+//go:build browserstack
+
 package browserstack
 
 import (
