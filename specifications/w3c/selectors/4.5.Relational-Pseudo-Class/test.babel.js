@@ -30,7 +30,7 @@
       throw new Error('Expected something truthy for A');
     },
     skip: function skip() {},
-    "throws": function throws(a) {
+    "throws": function _throws(a) {
       var didThrow = false;
       try {
         a();

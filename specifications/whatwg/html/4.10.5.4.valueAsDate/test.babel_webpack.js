@@ -38,6 +38,22 @@ module.exports = function (argument) {
 
 /***/ }),
 
+/***/ 195:
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+
+var uncurryThis = __webpack_require__(504);
+
+var toString = uncurryThis({}.toString);
+var stringSlice = uncurryThis(''.slice);
+
+module.exports = function (it) {
+  return stringSlice(toString(it), 8, -1);
+};
+
+
+/***/ }),
+
 /***/ 699:
 /***/ (function(module, __unused_webpack_exports, __webpack_require__) {
 
@@ -91,8 +107,11 @@ module.exports = function (O, key, value, options) {
     else defineGlobalProperty(key, value);
   } else {
     try {
-      if (!options.unsafe) delete O[key];
-      else if (O[key]) simple = true;
+      if (options.unsafe) {
+        if (O[key]) simple = true;
+      // In IE8- assigning to an existing built-in preserves its non-enumerability.
+      // In V8 `delete` switches built-ins to the slow dictionary mode.
+      } else if (simple) delete O[key];
     } catch (error) { /* empty */ }
     if (simple) O[key] = value;
     else definePropertyModule.f(O, key, {
@@ -180,11 +199,13 @@ module.exports = userAgent ? String(userAgent) : '';
 
 var globalThis = __webpack_require__(576);
 var userAgent = __webpack_require__(839);
+var ENVIRONMENT = __webpack_require__(215);
 
 var process = globalThis.process;
 var Deno = globalThis.Deno;
 var versions = process && process.versions || Deno && Deno.version;
-var v8 = versions && versions.v8;
+// Bun is based on JavaScriptCore, but reports a V8 version for compatibility with NodeJS
+var v8 = versions && ENVIRONMENT !== 'BUN' && versions.v8;
 var match, version;
 
 if (v8) {
@@ -196,7 +217,7 @@ if (v8) {
 
 // BrowserFS NodeJS `process` polyfill incorrectly set `.v8` to `0.0`
 // so check `userAgent` even if `.v8` exists, but 0
-if (!version && userAgent) {
+if (!version && userAgent && !/Ladybird\//.test(userAgent)) {
   match = userAgent.match(/Edge\/(\d+)/);
   if (!match || match[1] >= 74) {
     match = userAgent.match(/Chrome\/(\d+)/);
@@ -205,6 +226,35 @@ if (!version && userAgent) {
 }
 
 module.exports = version;
+
+
+/***/ }),
+
+/***/ 215:
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+
+/* global Bun, Deno -- detection */
+var globalThis = __webpack_require__(576);
+var userAgent = __webpack_require__(839);
+var classof = __webpack_require__(195);
+
+var userAgentStartsWith = function (string) {
+  return userAgent.slice(0, string.length) === string;
+};
+
+module.exports = (function () {
+  if (userAgentStartsWith('Bun/')) return 'BUN';
+  if (userAgentStartsWith('Cloudflare-Workers')) return 'CLOUDFLARE';
+  if (userAgentStartsWith('Deno/')) return 'DENO';
+  if (userAgentStartsWith('Node.js/')) return 'NODE';
+  if (globalThis.Bun && typeof Bun.version == 'string') return 'BUN';
+  if (globalThis.Deno && typeof Deno.version == 'object') return 'DENO';
+  if (classof(globalThis.process) === 'process') return 'NODE';
+  if (globalThis.window && globalThis.document) return 'BROWSER';
+  if ('ScriptApp' in globalThis && 'Utilities' in globalThis) return 'GAS';
+  return 'REST';
+})();
 
 
 /***/ }),
@@ -274,7 +324,7 @@ var CONFIGURABLE = EXISTS && (!DESCRIPTORS || (DESCRIPTORS && getDescriptor(Func
 module.exports = {
   EXISTS: EXISTS,
   PROPER: PROPER,
-  i2: CONFIGURABLE
+  i: CONFIGURABLE
 };
 
 
@@ -289,7 +339,7 @@ var NATIVE_BIND = __webpack_require__(616);
 var FunctionPrototype = Function.prototype;
 var call = FunctionPrototype.call;
 // eslint-disable-next-line es/no-function-prototype-bind -- safe
-var uncurryThisWithBind = NATIVE_BIND && FunctionPrototype.bind.bind(call, call);
+var uncurryThisWithBind = NATIVE_BIND && FunctionPrototype.bind.bind(call);
 
 module.exports = NATIVE_BIND ? uncurryThisWithBind : function (fn) {
   return function () {
@@ -363,15 +413,17 @@ module.exports =
 
 
 var uncurryThis = __webpack_require__(504);
-var toObject = __webpack_require__(981);
+var requireObjectCoercible = __webpack_require__(750);
 
+// Rhino 1.7.15-1.9.3 `Object.hasOwn` rejects primitives.
+// Use `hasOwnProperty` to avoid feature detection in this widely used helper.
 var hasOwnProperty = uncurryThis({}.hasOwnProperty);
 
 // `HasOwnProperty` abstract operation
 // https://tc39.es/ecma262/#sec-hasownproperty
-// eslint-disable-next-line es/no-object-hasown -- safe
-module.exports = Object.hasOwn || function hasOwn(it, key) {
-  return hasOwnProperty(toObject(it), key);
+module.exports = function hasOwn(it, key) {
+  // `hasOwnProperty` boxes primitives but can convert the key before checking `this`.
+  return hasOwnProperty(requireObjectCoercible(it), key);
 };
 
 
@@ -381,7 +433,8 @@ module.exports = Object.hasOwn || function hasOwn(it, key) {
 /***/ (function(module) {
 
 
-module.exports = {};
+// TODO: Remove the fallback in `core-js@4`
+module.exports = Object.create ? Object.create(null) : {};
 
 
 /***/ }),
@@ -529,7 +582,7 @@ module.exports = typeof documentAll == 'undefined' && documentAll !== undefined 
 
 
 // we can't use just `it == null` since of `document.all` special case
-// https://tc39.es/ecma262/#sec-IsHTMLDDA-internal-slot-aec
+// https://tc39.es/ecma262/#sec-islooselyequal
 module.exports = function (it) {
   return it === null || it === undefined;
 };
@@ -543,9 +596,13 @@ module.exports = function (it) {
 
 var isCallable = __webpack_require__(901);
 
-module.exports = function (it) {
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function isObject(it) {
+  '@babel/helpers - typeof';
   return typeof it == 'object' ? it !== null : isCallable(it);
-};
+}
+
+module.exports = isObject;
 
 
 /***/ }),
@@ -564,17 +621,39 @@ module.exports = false;
 
 
 var getBuiltIn = __webpack_require__(751);
-var isCallable = __webpack_require__(901);
+var hasOwn = __webpack_require__(297);
+var isObject = __webpack_require__(34);
 var isPrototypeOf = __webpack_require__(625);
+var shared = __webpack_require__(629);
+var NATIVE_SYMBOL = __webpack_require__(495);
 var USE_SYMBOL_AS_UID = __webpack_require__(40);
 
-var $Object = Object;
-
-module.exports = USE_SYMBOL_AS_UID ? function (it) {
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function isNativeSymbol(it) {
+  '@babel/helpers - typeof';
   return typeof it == 'symbol';
-} : function (it) {
-  var $Symbol = getBuiltIn('Symbol');
-  return isCallable($Symbol) && isPrototypeOf($Symbol.prototype, $Object(it));
+}
+
+module.exports = USE_SYMBOL_AS_UID ? isNativeSymbol : function (it) {
+  // Standalone well-known symbol entries can expose their string keys before Symbol is installed.
+  if (typeof it === 'string') {
+    var wks = shared.wks;
+    for (var name in wks) {
+      if (hasOwn(wks, name) && wks[name] === it) return true;
+    }
+    return false;
+  }
+  if (!isObject(it)) return false;
+  if (shared.symbols) {
+    // Requiring internal-state here would introduce a cycle through to-property-key.
+    var state = shared.state && shared.state.get(it);
+    var key = shared.keys && shared.keys.state;
+    if (!state && key && hasOwn(it, key)) state = it[key];
+    return !!state && state.type === 'Symbol' && state.facade === it;
+  }
+  // An external Symbol shim can have its own objects and no core-js registry.
+  var $Symbol = NATIVE_SYMBOL && getBuiltIn('Symbol');
+  return !!$Symbol && isPrototypeOf($Symbol.prototype, it);
 };
 
 
@@ -589,7 +668,7 @@ var fails = __webpack_require__(39);
 var isCallable = __webpack_require__(901);
 var hasOwn = __webpack_require__(297);
 var DESCRIPTORS = __webpack_require__(724);
-var CONFIGURABLE_FUNCTION_NAME = (__webpack_require__(350)/* .CONFIGURABLE */ .i2);
+var CONFIGURABLE_FUNCTION_NAME = (__webpack_require__(350)/* .CONFIGURABLE */ .i);
 var inspectSource = __webpack_require__(706);
 var InternalStateModule = __webpack_require__(181);
 
@@ -738,7 +817,8 @@ var $TypeError = TypeError;
 // `RequireObjectCoercible` abstract operation
 // https://tc39.es/ecma262/#sec-requireobjectcoercible
 module.exports = function (it) {
-  if (isNullOrUndefined(it)) throw new $TypeError("Can't call method on " + it);
+  // Rhino 1.7.13 throws a Java exception when coercing an undefined receiver to a string
+  if (isNullOrUndefined(it)) throw new $TypeError("Can't call method on " + (it === null ? 'null' : 'undefined'));
   return it;
 };
 
@@ -773,10 +853,11 @@ var SHARED = '__core-js_shared__';
 var store = module.exports = globalThis[SHARED] || defineGlobalProperty(SHARED, {});
 
 (store.versions || (store.versions = [])).push({
-  version: '3.51.0',
+  version: '3.52.0',
   mode: IS_PURE ? 'pure' : 'global',
+  // eslint-disable-next-line no-restricted-syntax -- the copyright stays readable in the sources
   copyright: '© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved.',
-  license: 'https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE',
+  license: 'https://github.com/zloirock/core-js/blob/v3.52.0/LICENSE',
   source: 'https://github.com/zloirock/core-js'
 });
 
@@ -824,23 +905,6 @@ module.exports = !!Object.getOwnPropertySymbols && !fails(function () {
 
 /***/ }),
 
-/***/ 981:
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-
-var requireObjectCoercible = __webpack_require__(750);
-
-var $Object = Object;
-
-// `ToObject` abstract operation
-// https://tc39.es/ecma262/#sec-toobject
-module.exports = function (argument) {
-  return $Object(requireObjectCoercible(argument));
-};
-
-
-/***/ }),
-
 /***/ 777:
 /***/ (function(module, __unused_webpack_exports, __webpack_require__) {
 
@@ -861,7 +925,7 @@ module.exports = function (input, pref) {
   if (!isObject(input) || isSymbol(input)) return input;
   var exoticToPrim = getMethod(input, TO_PRIMITIVE);
   var result;
-  if (exoticToPrim) {
+  if (exoticToPrim !== undefined) {
     if (pref === undefined) pref = 'default';
     result = call(exoticToPrim, input, pref);
     if (!isObject(result) || isSymbol(result)) return result;
@@ -881,11 +945,15 @@ module.exports = function (input, pref) {
 var toPrimitive = __webpack_require__(777);
 var isSymbol = __webpack_require__(757);
 
+var $String = String;
+
 // `ToPropertyKey` abstract operation
 // https://tc39.es/ecma262/#sec-topropertykey
 module.exports = function (argument) {
   var key = toPrimitive(argument, 'string');
-  return isSymbol(key) ? key : key + '';
+  // Rhino 1.7.14 - 1.9.2 can treat a concatenated array index as a named property in Object.defineProperty.
+  // https://github.com/mozilla/rhino/issues/2600
+  return isSymbol(key) ? key : $String(key);
 };
 
 
@@ -932,9 +1000,13 @@ module.exports = function (key) {
 /* eslint-disable es/no-symbol -- required for testing */
 var NATIVE_SYMBOL = __webpack_require__(495);
 
-module.exports = NATIVE_SYMBOL &&
-  !Symbol.sham &&
-  typeof Symbol.iterator == 'symbol';
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function canUseSymbol() {
+  '@babel/helpers - typeof';
+  return !Symbol.sham && typeof Symbol.iterator == 'symbol';
+}
+
+module.exports = NATIVE_SYMBOL && canUseSymbol();
 
 
 /***/ }),
@@ -947,7 +1019,7 @@ var DESCRIPTORS = __webpack_require__(724);
 var fails = __webpack_require__(39);
 
 // V8 ~ Chrome 36-
-// https://bugs.chromium.org/p/v8/issues/detail?id=3334
+// https://issues.chromium.org/issues/41480541
 module.exports = DESCRIPTORS && fails(function () {
   // eslint-disable-next-line es/no-object-defineproperty -- required for testing
   return Object.defineProperty(function () { /* empty */ }, 'prototype', {
@@ -1070,8 +1142,8 @@ var function_uncurry_this_namespaceFn = function() {
 var es_date_to_string_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() {
 
 // TODO: Remove from `core-js@4`
-var uncurryThis = (function_uncurry_this_namespaceFn());
-var defineBuiltIn = (define_built_in_namespaceFn());
+var uncurryThis = (function_uncurry_this_namespaceFn(1));
+var defineBuiltIn = (define_built_in_namespaceFn(1));
 
 var DatePrototype = Date.prototype;
 var INVALID_DATE = 'Invalid Date';
