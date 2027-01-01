@@ -17,7 +17,6 @@ import (
 	"github.com/mrhenry/web-tests/scripts/browserua"
 	"github.com/mrhenry/web-tests/scripts/result"
 	"github.com/mrhenry/web-tests/scripts/store"
-	"github.com/tebeka/selenium"
 	"golang.org/x/sync/semaphore"
 
 	ua "github.com/mileusna/useragent"
@@ -59,7 +58,7 @@ func main() {
 		}
 	}()
 
-	browserChunks, err := browsersChunked(processCtx)
+	browserChunks, allBrowsers, err := browsersChunked(processCtx)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -75,7 +74,7 @@ func main() {
 		default:
 		}
 
-		run(processCtx, runnerCtx, db, i, browsers)
+		run(processCtx, runnerCtx, db, i, browsers, allBrowsers)
 	}
 
 	go func() {
@@ -90,7 +89,7 @@ func main() {
 	<-doneChan
 }
 
-func run(processCtx context.Context, runnerCtx context.Context, db *sql.DB, chunkIndex int, browsers []browserstack.Browser) {
+func run(processCtx context.Context, runnerCtx context.Context, db *sql.DB, chunkIndex int, browsers []browserstack.Browser, allBrowsers []browserstack.Browser) {
 	doneChan := make(chan bool, 1)
 	ctx, cancel := context.WithTimeout(runnerCtx, time.Minute*30)
 	defer cancel()
@@ -137,6 +136,11 @@ func run(processCtx context.Context, runnerCtx context.Context, db *sql.DB, chun
 	}
 
 	log.Println("tunnel ready")
+
+	if err := client.WaitForTunnel(ctx, allBrowsers); err != nil {
+		log.Println(err)
+		return
+	}
 
 	sema := semaphore.NewWeighted(4)
 
@@ -256,34 +260,7 @@ func getUAs(parentCtx context.Context, client *browserstack.Client, browser brow
 	ctx, cancel := context.WithTimeout(parentCtx, time.Minute*2)
 	defer cancel()
 
-	caps := client.SetCaps(selenium.Capabilities{
-		"browserstack.local": "true",
-		"browserstack.video": "false",
-		// "browserstack.debug":           "true",
-		// "browserstack.console":         "errors",
-		// "browserstack.networkLogs":     "errors",
-		"build": sessionName,
-		"name":  fmt.Sprintf("%s – %s", "Collect UAs", browser.ResultKey()),
-	})
-
-	if browser.Device != "" {
-		caps["deviceName"] = browser.Device
-		// caps["browserstack.appium_version"] = "1.8.0"
-	}
-	if browser.OS != "" {
-		caps["platformName"] = browser.OS
-	}
-	if browser.OSVersion != "" {
-		caps["platformVersion"] = browser.OSVersion
-	}
-	if browser.Browser != "" {
-		caps["browserName"] = browser.Browser
-	}
-	if browser.BrowserVersion != "" {
-		caps["browserVersion"] = browser.BrowserVersion
-	}
-
-	uaStrings, err := client.CollectUAs(ctx, caps, browser)
+	uaStrings, err := client.CollectUAs(ctx, browser, sessionName)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +308,7 @@ func getUAs(parentCtx context.Context, client *browserstack.Client, browser brow
 	return out, nil
 }
 
-func browsersChunked(ctx context.Context) ([][]browserstack.Browser, error) {
+func browsersChunked(ctx context.Context) ([][]browserstack.Browser, []browserstack.Browser, error) {
 	userName := os.Getenv("BROWSERSTACK_USERNAME")
 	accessKey := os.Getenv("BROWSERSTACK_ACCESS_KEY")
 
@@ -342,7 +319,7 @@ func browsersChunked(ctx context.Context) ([][]browserstack.Browser, error) {
 
 	browsers, err := client.ReducedBrowsers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	chunks := [][]browserstack.Browser{}
@@ -357,7 +334,7 @@ func browsersChunked(ctx context.Context) ([][]browserstack.Browser, error) {
 		chunks = append(chunks, browsers[i:end])
 	}
 
-	return chunks, nil
+	return chunks, browsers, nil
 }
 
 func updateUAs(ctx context.Context, db *sql.DB, uas []browserua.UserAgent) error {

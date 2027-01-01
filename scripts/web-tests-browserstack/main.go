@@ -20,7 +20,6 @@ import (
 	"github.com/mrhenry/web-tests/scripts/feature"
 	"github.com/mrhenry/web-tests/scripts/result"
 	"github.com/mrhenry/web-tests/scripts/store"
-	"github.com/tebeka/selenium"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -139,6 +138,12 @@ func run(processCtx context.Context, runnerCtx context.Context, db *sql.DB, chun
 		AccessKey: accessKey,
 	})
 
+	allBrowsers, err := client.ReducedBrowsers(ctx)
+	if err != nil {
+		log.Println(err)
+		return
+	}
+
 	done, err := client.OpenTunnel(processCtx)
 	defer done()
 	if err != nil {
@@ -148,8 +153,7 @@ func run(processCtx context.Context, runnerCtx context.Context, db *sql.DB, chun
 
 	log.Println("tunnel ready")
 
-	allBrowsers, err := client.ReducedBrowsers(ctx)
-	if err != nil {
+	if err := client.WaitForTunnel(ctx, allBrowsers); err != nil {
 		log.Println(err)
 		return
 	}
@@ -240,106 +244,28 @@ func runTest(parentCtx context.Context, db *sql.DB, client *browserstack.Client,
 	ctx, cancel := context.WithTimeout(parentCtx, time.Minute*10)
 	defer cancel()
 
-	caps := client.SetCaps(selenium.Capabilities{
-		"browserstack.local": "true",
-		"browserstack.video": "false",
-		// "browserstack.debug":       "true",
-		// "browserstack.console":     "verbose",
-		// "browserstack.networkLogs": "true",
-		"build": sessionName,
-		"name":  fmt.Sprintf("%s – %s", "Web Tests", browser.ResultKey()),
-	})
-
-	browserVersion, _ := reallyTolerantSemver(browser.BrowserVersion)
-	osVersion, _ := reallyTolerantSemver(browser.OSVersion)
-
-	if browser.Device != "" {
-		caps["deviceName"] = browser.Device
-	}
-	if browser.OS != "" {
-		caps["platformName"] = browser.OS
-	}
-	if browser.OSVersion != "" {
-		caps["platformVersion"] = browser.OSVersion
-	}
-	if browser.Browser != "" {
-		caps["browserName"] = browser.Browser
-	}
-	if browser.BrowserVersion != "" {
-		caps["browserVersion"] = browser.BrowserVersion
-	}
-
-	w3cCompatible := false
-	if browser.Browser == "firefox" {
-		if browserVersion != nil && browserVersion.Segments()[0] > 55 {
-			w3cCompatible = true
-		}
-	} else if browser.Browser == "chrome" {
-		if browserVersion != nil && browserVersion.Segments()[0] > 80 {
-			w3cCompatible = true
-		}
-	} else if browser.OS == "ios" {
-		if osVersion != nil && osVersion.Segments()[0] > 11 {
-			w3cCompatible = true
-		}
-	} else if browser.Browser == "safari" {
-		if browserVersion != nil && browserVersion.Segments()[0] > 10 {
-			w3cCompatible = true
-		}
-	} else if browser.Browser == "edge" {
-		if browserVersion != nil && browserVersion.Segments()[0] > 15 {
-			w3cCompatible = true
-		}
-	}
-
 	in := make(chan browserstack.Test, len(tests))
 	out := make(chan browserstack.Test, len(tests))
 
-	testResults := []browserstack.Test{}
+	for _, test := range tests {
+		in <- test
+	}
+	close(in)
 
-	go func() {
-		for _, test := range tests {
-			select {
-			case <-ctx.Done():
-				if ctx.Err() == context.DeadlineExceeded {
-					log.Println("test run deadline exceeded while sending tests to the runner")
-				}
-				close(in)
-				return
-			default:
-			}
-
-			in <- test
-		}
-
-		close(in)
-	}()
-
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				if ctx.Err() == context.DeadlineExceeded {
-					log.Println("test run deadline exceeded while waiting for Selemium results in main")
-				}
-				return
-			case test, ok := <-out:
-				if !ok {
-					return
-				}
-
-				testResults = append(testResults, test)
-				if !test.DidRun() {
-					log.Println(browser.ResultKey(), test.Path, test.DidRun(), test.Success(), test.Duration())
-					log.Println(test.UserAgent)
-				}
-			}
-		}
-	}()
-
-	err := client.RunTest(ctx, caps, w3cCompatible, in, out)
+	err := client.RunTest(ctx, browser, sessionName, in, out)
 	if err != nil {
 		return err
+	}
+
+	testResults := []browserstack.Test{}
+	for i := 0; i < len(tests); i++ {
+		testResult := <-out
+		testResults = append(testResults, testResult)
+
+		if !testResult.DidRun() {
+			log.Println(browser.ResultKey(), testResult.Path, testResult.DidRun(), testResult.Success(), testResult.Duration())
+			log.Println(testResult.UserAgent)
+		}
 	}
 
 	for _, testResult := range testResults {
