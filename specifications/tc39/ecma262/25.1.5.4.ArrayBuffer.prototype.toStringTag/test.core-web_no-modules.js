@@ -2,66 +2,12 @@
 /******/ 	"use strict";
 /******/ 	var __webpack_modules__ = ({
 
-/***/ 306:
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-
-var isCallable = __webpack_require__(901);
-var tryToString = __webpack_require__(823);
-
-var $TypeError = TypeError;
-
-// `Assert: IsCallable(argument) is true`
-module.exports = function (argument) {
-  if (isCallable(argument)) return argument;
-  throw new $TypeError(tryToString(argument) + ' is not a function');
-};
-
-
-/***/ }),
-
-/***/ 966:
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-
-var aCallable = __webpack_require__(306);
-var isNullOrUndefined = __webpack_require__(117);
-
-// `GetMethod` abstract operation
-// https://tc39.es/ecma262/#sec-getmethod
-module.exports = function (V, P) {
-  var func = V[P];
-  return isNullOrUndefined(func) ? undefined : aCallable(func);
-};
-
-
-/***/ }),
-
-/***/ 901:
-/***/ (function(module) {
-
-
-// https://tc39.es/ecma262/#sec-IsHTMLDDA-internal-slot
-var documentAll = typeof document == 'object' && document.all;
-
-// `IsCallable` abstract operation
-// https://tc39.es/ecma262/#sec-iscallable
-// eslint-disable-next-line unicorn/no-typeof-undefined -- required for testing
-module.exports = typeof documentAll == 'undefined' && documentAll !== undefined ? function (argument) {
-  return typeof argument == 'function' || argument === documentAll;
-} : function (argument) {
-  return typeof argument == 'function';
-};
-
-
-/***/ }),
-
 /***/ 117:
 /***/ (function(module) {
 
 
 // we can't use just `it == null` since of `document.all` special case
-// https://tc39.es/ecma262/#sec-IsHTMLDDA-internal-slot-aec
+// https://tc39.es/ecma262/#sec-islooselyequal
 module.exports = function (it) {
   return it === null || it === undefined;
 };
@@ -173,25 +119,9 @@ var $TypeError = TypeError;
 // `RequireObjectCoercible` abstract operation
 // https://tc39.es/ecma262/#sec-requireobjectcoercible
 module.exports = function (it) {
-  if (isNullOrUndefined(it)) throw new $TypeError("Can't call method on " + it);
+  // Rhino 1.7.13 throws a Java exception when coercing an undefined receiver to a string
+  if (isNullOrUndefined(it)) throw new $TypeError("Can't call method on " + (it === null ? 'null' : 'undefined'));
   return it;
-};
-
-
-/***/ }),
-
-/***/ 981:
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-
-var requireObjectCoercible = __webpack_require__(750);
-
-var $Object = Object;
-
-// `ToObject` abstract operation
-// https://tc39.es/ecma262/#sec-toobject
-module.exports = function (argument) {
-  return $Object(requireObjectCoercible(argument));
 };
 
 
@@ -271,10 +201,35 @@ module.exports = function (argument) {
 /************************************************************************/
 var __webpack_exports__ = {};
 
-// EXTERNAL MODULE: ./node_modules/core-js/internals/a-callable.js
-var a_callable_namespaceFn = function() {
-	return __webpack_require__(306);
+// MODULE: ./node_modules/core-js/internals/a-callable.js
+var a_callable_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var isCallable = (is_callable_namespaceFn());
+var tryToString = (try_to_string_namespaceFn(1));
+
+var $TypeError = TypeError;
+
+// `Assert: IsCallable(argument) is true`
+module.exports = function (argument) {
+  if (isCallable(argument)) return argument;
+  throw new $TypeError(tryToString(argument) + ' is not a function');
 };
+
+});
+
+// MODULE: ./node_modules/core-js/internals/a-data-view.js
+var a_data_view_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var classof = (classof_namespaceFn());
+
+var $TypeError = TypeError;
+
+module.exports = function (argument) {
+  if (classof(argument) === 'DataView') return argument;
+  throw new $TypeError('Argument is not a DataView');
+};
+
+});
 
 // MODULE: ./node_modules/core-js/internals/a-possible-prototype.js
 var a_possible_prototype_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
@@ -333,18 +288,64 @@ module.exports = typeof ArrayBuffer != 'undefined' && typeof DataView != 'undefi
 var array_buffer_byte_length_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var globalThis = (global_this_namespaceFn());
+var getNativePrototype = (array_buffer_native_prototype_namespaceFn());
+var getOwnPropertyDescriptor = (object_get_own_property_descriptor_namespaceFn().f);
 var uncurryThisAccessor = (function_uncurry_this_accessor_namespaceFn());
+var getInternalState = (internal_state_namespaceFn().get);
 var classof = (classof_raw_namespaceFn());
+var isPrototypeOf = (object_is_prototype_of_namespaceFn());
+var USE_SYMBOL_AS_UID = (use_symbol_as_uid_namespaceFn());
 
 var ArrayBuffer = globalThis.ArrayBuffer;
+var DataView = globalThis.DataView;
 var TypeError = globalThis.TypeError;
+var POLYFILLED_ARRAY_BUFFER = !ArrayBuffer || getInternalState(new ArrayBuffer(0)).type === 'ArrayBuffer';
+var byteLength = !POLYFILLED_ARRAY_BUFFER && uncurryThisAccessor(ArrayBuffer.prototype, 'byteLength', 'get');
+
+// Safari 10 supports native @@toStringTag but has no byteLength getter.
+// A previous copy of core-js can emulate tags in old NodeJS, where DataView rejects empty buffers.
+var CHECK_WITH_VIEW = !POLYFILLED_ARRAY_BUFFER && USE_SYMBOL_AS_UID && DataView && !('byteLength' in ArrayBuffer.prototype);
 
 // Includes
 // - Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
 // - If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
-module.exports = ArrayBuffer && uncurryThisAccessor(ArrayBuffer.prototype, 'byteLength', 'get') || function (O) {
-  if (classof(O) !== 'ArrayBuffer') throw new TypeError('ArrayBuffer expected');
+module.exports = function (O) {
+  // native buffers can outlive a full constructor replacement
+  var state = getInternalState(O);
+  if (state.type === 'ArrayBuffer') return state.byteLength;
+  if (byteLength) return byteLength(O);
+  var prototype = POLYFILLED_ARRAY_BUFFER && getNativePrototype(O);
+  var getByteLength = prototype && uncurryThisAccessor(prototype, 'byteLength', 'get');
+  if (getByteLength) return getByteLength(O);
+  // A subclass can override the tag. DataView checks the internal slot but also accepts shared buffers.
+  if (!(CHECK_WITH_VIEW && isPrototypeOf(ArrayBuffer.prototype, O)) && classof(O) !== 'ArrayBuffer') {
+    throw new TypeError('ArrayBuffer expected');
+  }
+  if (CHECK_WITH_VIEW) return new DataView(O).byteLength;
+  var descriptor = getOwnPropertyDescriptor(O, 'byteLength');
+  if (POLYFILLED_ARRAY_BUFFER) {
+    // IE10-11 and old Firefox expose byteLength as a non-configurable own data property.
+    if (!descriptor || descriptor.configurable || !('value' in descriptor)) throw new TypeError('ArrayBuffer expected');
+    return descriptor.value;
+  }
+  // Rhino 1.7.13-1.7.15.1 allow replacing the non-configurable own `byteLength` with an accessor.
+  if (DataView && descriptor && !('value' in descriptor)) return new DataView(O).byteLength;
   return O.byteLength;
+};
+
+});
+
+// MODULE: ./node_modules/core-js/internals/array-buffer-copy-bytes.js
+var array_buffer_copy_bytes_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var globalThis = (global_this_namespaceFn());
+var call = (function_call_namespaceFn());
+
+module.exports = function (source, target, length) {
+  // the `Uint8Array` and `set` polyfills can load after `structuredClone` or `transfer`
+  var Uint8Array = globalThis.Uint8Array;
+  var bytes = new Uint8Array(source, 0, length);
+  call(Uint8Array.prototype.set, new Uint8Array(target, 0, length), bytes);
 };
 
 });
@@ -353,20 +354,86 @@ module.exports = ArrayBuffer && uncurryThisAccessor(ArrayBuffer.prototype, 'byte
 var array_buffer_is_detached_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var globalThis = (global_this_namespaceFn());
-var NATIVE_ARRAY_BUFFER = (array_buffer_basic_detection_namespaceFn());
+var call = (function_call_namespaceFn());
 var arrayBufferByteLength = (array_buffer_byte_length_namespaceFn());
+var getNativePrototype = (array_buffer_native_prototype_namespaceFn());
+var getInternalState = (internal_state_namespaceFn().get);
+var isPrototypeOf = (object_is_prototype_of_namespaceFn());
+var classof = (classof_raw_namespaceFn());
+var fails = (fails_namespaceFn());
+var postMessage = (message_channel_post_namespaceFn());
+var PROPER_STRUCTURED_CLONE_TRANSFER = (structured_clone_proper_transfer_namespaceFn());
 
-var DataView = globalThis.DataView;
+var Uint8Array = globalThis.Uint8Array;
+var ArrayBufferPrototype = globalThis.ArrayBuffer && globalThis.ArrayBuffer.prototype;
+var nativeSlice = ArrayBufferPrototype && ArrayBufferPrototype.slice;
+var NATIVE_UINT8_ARRAY = Uint8Array && !Uint8Array.sham;
+var CHECK_BY_CLONING = PROPER_STRUCTURED_CLONE_TRANSFER ? false : undefined;
+var STOP = { valueOf: function () { throw STOP; } };
 
-module.exports = function (O) {
-  if (!NATIVE_ARRAY_BUFFER || arrayBufferByteLength(O) !== 0) return false;
+var throwsOnDetached = function (O, slice) {
   try {
-    // eslint-disable-next-line no-new -- thrower
-    new DataView(O);
+    if (NATIVE_UINT8_ARRAY) {
+      // a buffer can be larger than the maximum typed array length
+      // eslint-disable-next-line no-new -- thrower
+      new Uint8Array(O, 0, 0);
+    }
+    // Without MessageChannel, old V8 needs slice to recognize detached WebAssembly buffers.
+    // https://issues.chromium.org/issues/42209506
+    if (slice && (!NATIVE_UINT8_ARRAY || !postMessage)) {
+      // Stop slice before species lookup and allocation.
+      call(slice, O, STOP);
+    }
     return false;
   } catch (error) {
-    return true;
+    return error !== STOP;
   }
+};
+
+module.exports = function (O) {
+  var state = getInternalState(O);
+  if (state.detached) return true;
+  // a full polyfill never has a detachable backing store
+  if (state.type === 'ArrayBuffer') return false;
+  if (NATIVE_UINT8_ARRAY && CHECK_BY_CLONING === false) return throwsOnDetached(O);
+  var prototype = NATIVE_UINT8_ARRAY && ArrayBufferPrototype && isPrototypeOf(ArrayBufferPrototype, O)
+    ? ArrayBufferPrototype
+    : getNativePrototype(O, true);
+  if (prototype && prototype !== ArrayBufferPrototype && classof(prototype) === 'SharedArrayBuffer') return false;
+  // a polyfill of `slice` installed on this prototype later checks the detachment itself
+  var slice = NATIVE_UINT8_ARRAY || prototype === ArrayBufferPrototype ? nativeSlice : prototype && prototype.slice;
+  if (CHECK_BY_CLONING === undefined && postMessage) {
+    // old WebKit accepts detached buffers in both view constructors and slice
+    // The probe must actually detach: Deno 1.13 rejects ArrayBuffer transfer.
+    CHECK_BY_CLONING = !fails(function () {
+      var Constructor = prototype && prototype.constructor;
+      var buffer = NATIVE_UINT8_ARRAY ? new Uint8Array(1).buffer : new Constructor(1);
+      postMessage(null, [buffer]);
+      return arrayBufferByteLength(buffer) !== 0 || throwsOnDetached(buffer, slice);
+    });
+  }
+  return throwsOnDetached(O, slice) || !!CHECK_BY_CLONING && arrayBufferByteLength(O) === 0 && fails(function () {
+    postMessage(O);
+  });
+};
+
+});
+
+// MODULE: ./node_modules/core-js/internals/array-buffer-native-prototype.js
+var array_buffer_native_prototype_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var getPrototypeOf = (object_get_prototype_of_namespaceFn());
+var classof = (classof_raw_namespaceFn());
+
+// The original prototype survives full constructor replacement and subclassing.
+module.exports = function (O, allowShared) {
+  var result, type;
+  while (O = getPrototypeOf(O)) {
+    type = classof(O);
+    if (type === 'ArrayBuffer' || type === 'ArrayBufferPrototype'
+      || allowShared && type === 'SharedArrayBuffer') result = O;
+  }
+  return result;
 };
 
 });
@@ -385,54 +452,103 @@ module.exports = function (it) {
 
 });
 
+// MODULE: ./node_modules/core-js/internals/array-buffer-transfer-forced.js
+var array_buffer_transfer_forced_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var globalThis = (global_this_namespaceFn());
+var ENVIRONMENT = (environment_namespaceFn());
+
+// NodeJS 21 and 22.0-22.3 and Deno 1.33-1.43 crash when native transfer cannot allocate the result
+// https://github.com/nodejs/node/pull/52910
+// The environment can be detected by a user agent in a context without the global of this runtime, like a `vm` context
+var process = ENVIRONMENT === 'NODE' && globalThis.process;
+var Deno = ENVIRONMENT === 'DENO' && globalThis.Deno;
+var nodeVersions = process && process.versions;
+var denoVersion = Deno && Deno.version;
+
+module.exports = !!nodeVersions && /^(?:21\.|22\.[0-3]\.)/.test(nodeVersions.node)
+  || !!denoVersion && /^1\.(?:3[3-9]|4[0-3])\./.test(denoVersion.deno);
+
+});
+
 // MODULE: ./node_modules/core-js/internals/array-buffer-transfer.js
 var array_buffer_transfer_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var globalThis = (global_this_namespaceFn());
+var fails = (fails_namespaceFn());
 var uncurryThis = (function_uncurry_this_namespaceFn());
 var uncurryThisAccessor = (function_uncurry_this_accessor_namespaceFn());
 var toIndex = (to_index_namespaceFn());
 var notDetached = (array_buffer_not_detached_namespaceFn());
+var isDetached = (array_buffer_is_detached_namespaceFn());
 var arrayBufferByteLength = (array_buffer_byte_length_namespaceFn());
+var copyBytes = (array_buffer_copy_bytes_namespaceFn());
 var detachTransferable = (detach_transferable_namespaceFn());
 var PROPER_STRUCTURED_CLONE_TRANSFER = (structured_clone_proper_transfer_namespaceFn());
 
 var structuredClone = globalThis.structuredClone;
 var ArrayBuffer = globalThis.ArrayBuffer;
 var DataView = globalThis.DataView;
-var max = Math.max;
+var TypeError = globalThis.TypeError;
+var RangeError = globalThis.RangeError;
 var min = Math.min;
 var ArrayBufferPrototype = ArrayBuffer.prototype;
 var DataViewPrototype = DataView.prototype;
-var slice = uncurryThis(ArrayBufferPrototype.slice);
 var isResizable = uncurryThisAccessor(ArrayBufferPrototype, 'resizable', 'get');
 var maxByteLength = uncurryThisAccessor(ArrayBufferPrototype, 'maxByteLength', 'get');
 var getInt8 = uncurryThis(DataViewPrototype.getInt8);
 var setInt8 = uncurryThis(DataViewPrototype.setInt8);
 
-module.exports = (PROPER_STRUCTURED_CLONE_TRANSFER || detachTransferable) && function (arrayBuffer, newLength, preserveResizability) {
+var throwNotDetachable = function (error) {
+  if (error.name === 'DataCloneError') throw new TypeError('ArrayBuffer is not detachable');
+  throw error;
+};
+
+module.exports = detachTransferable && detachTransferable.isSupported() && function (arrayBuffer, newLength, preserveResizability) {
   var byteLength = arrayBufferByteLength(arrayBuffer);
   var newByteLength = newLength === undefined ? byteLength : toIndex(newLength);
   var fixedLength = !isResizable || !isResizable(arrayBuffer);
   var newBuffer;
   notDetached(arrayBuffer);
-  if (PROPER_STRUCTURED_CLONE_TRANSFER) {
-    arrayBuffer = structuredClone(arrayBuffer, { transfer: [arrayBuffer] });
-    if (byteLength === newByteLength && (preserveResizability || fixedLength)) return arrayBuffer;
+  // coercing `newLength` can resize the source
+  byteLength = arrayBufferByteLength(arrayBuffer);
+  if (PROPER_STRUCTURED_CLONE_TRANSFER && byteLength === newByteLength && (preserveResizability || fixedLength)) {
+    try {
+      newBuffer = structuredClone(arrayBuffer, { transfer: [arrayBuffer] });
+    } catch (error) {
+      throwNotDetachable(error);
+    }
+    // modern engines trust any `structuredClone` to transfer, but a non-native one keeps the source attached
+    if (isDetached(arrayBuffer)) return newBuffer;
   }
-  if (byteLength >= newByteLength && (!preserveResizability || fixedLength)) {
-    newBuffer = slice(arrayBuffer, 0, newByteLength);
-  } else {
-    var options = preserveResizability && !fixedLength && maxByteLength
-      ? { maxByteLength: max(newByteLength, maxByteLength(arrayBuffer)) }
-      : undefined;
+  var options = preserveResizability && !fixedLength && maxByteLength
+    ? { maxByteLength: maxByteLength(arrayBuffer) }
+    : undefined;
+  // allocation must succeed before the source is detached; species is not used
+  try {
     newBuffer = new ArrayBuffer(newByteLength, options);
+  } catch (error) {
+    // IE11 throws a TypeError when the requested allocation is too large.
+    if (error instanceof TypeError) throw new RangeError('Wrong length');
+    throw error;
+  }
+  var copyLength = min(newByteLength, byteLength);
+  // older V8 allows fixed buffers larger than a single `Uint8Array` view
+  // https://issues.chromium.org/issues/41480565
+  if (copyLength && fails(function () {
+    copyBytes(arrayBuffer, newBuffer, copyLength);
+  })) {
     var a = new DataView(arrayBuffer);
     var b = new DataView(newBuffer);
-    var copyLength = min(newByteLength, byteLength);
     for (var i = 0; i < copyLength; i++) setInt8(b, i, getInt8(a, i));
   }
-  if (!PROPER_STRUCTURED_CLONE_TRANSFER) detachTransferable(arrayBuffer);
+  try {
+    detachTransferable(arrayBuffer);
+  } catch (error) {
+    throwNotDetachable(error);
+  }
+  // some hosts silently copy non-detachable buffers, such as WebAssembly memory
+  if (!isDetached(arrayBuffer)) throw new TypeError('ArrayBuffer is not detachable');
   return newBuffer;
 };
 
@@ -447,16 +563,20 @@ var DESCRIPTORS = (descriptors_namespaceFn());
 var NATIVE_ARRAY_BUFFER = (array_buffer_basic_detection_namespaceFn());
 var FunctionName = (function_name_namespaceFn());
 var createNonEnumerableProperty = (create_non_enumerable_property_namespaceFn());
+var defineBuiltIn = (define_built_in_namespaceFn());
 var defineBuiltInAccessor = (define_built_in_accessor_namespaceFn());
 var defineBuiltIns = (define_built_ins_namespaceFn());
 var fails = (fails_namespaceFn());
+var aDataView = (a_data_view_namespaceFn());
 var anInstance = (an_instance_namespaceFn());
+var isCallable = (is_callable_namespaceFn());
 var toIntegerOrInfinity = (to_integer_or_infinity_namespaceFn());
 var toIndex = (to_index_namespaceFn());
 var fround = (math_fround_namespaceFn());
 var IEEE754 = (ieee754_namespaceFn());
 var getPrototypeOf = (object_get_prototype_of_namespaceFn());
 var setPrototypeOf = (object_set_prototype_of_namespaceFn());
+var hasOwn = (has_own_property_namespaceFn());
 var arrayFill = (array_fill_namespaceFn());
 var arraySlice = (array_slice_namespaceFn());
 var inheritIfRequired = (inherit_if_required_namespaceFn());
@@ -560,13 +680,14 @@ if (!NATIVE_ARRAY_BUFFER) {
 
   ArrayBufferPrototype = $ArrayBuffer[PROTOTYPE];
 
-  $DataView = function DataView(buffer, byteOffset, byteLength) {
+  $DataView = function DataView(buffer /* , byteOffset, byteLength */) {
     anInstance(this, DataViewPrototype);
     anInstance(buffer, ArrayBufferPrototype);
     var bufferState = getInternalArrayBufferState(buffer);
     var bufferLength = bufferState.byteLength;
-    var offset = toIntegerOrInfinity(byteOffset);
+    var offset = arguments.length > 1 ? toIntegerOrInfinity(arguments[1]) : 0;
     if (offset < 0 || offset > bufferLength) throw new RangeError('Wrong offset');
+    var byteLength = arguments.length > 2 ? arguments[2] : undefined;
     byteLength = byteLength === undefined ? bufferLength - offset : toIndex(byteLength);
     if (offset + byteLength > bufferLength) throw new RangeError(WRONG_LENGTH);
     setInternalState(this, {
@@ -658,9 +779,13 @@ if (!NATIVE_ARRAY_BUFFER) {
     return NativeArrayBuffer.length !== 1 || INCORRECT_ARRAY_BUFFER_NAME && !CONFIGURABLE_FUNCTION_NAME;
   })) {
     /* eslint-enable no-new, sonarjs/inconsistent-function-call -- required for testing */
-    $ArrayBuffer = function ArrayBuffer(length) {
+    $ArrayBuffer = function ArrayBuffer(length /* , options */) {
       anInstance(this, ArrayBufferPrototype);
-      return inheritIfRequired(new NativeArrayBuffer(toIndex(length)), this, $ArrayBuffer);
+      var options = arguments.length > 1 ? arguments[1] : undefined;
+      var buffer = new NativeArrayBuffer(toIndex(length), options);
+      // the own `slice` is dropped only if its polyfill is loaded
+      if (OWN_INSTANCE_METHODS && 'slice' in ArrayBufferPrototype) delete buffer.slice;
+      return inheritIfRequired(buffer, this, $ArrayBuffer);
     };
 
     $ArrayBuffer[PROTOTYPE] = ArrayBufferPrototype;
@@ -677,19 +802,97 @@ if (!NATIVE_ARRAY_BUFFER) {
     setPrototypeOf(DataViewPrototype, ObjectPrototype);
   }
 
-  // iOS Safari 7.x bug
-  var testView = new $DataView(new $ArrayBuffer(2));
+  var testView = new $DataView(new $ArrayBuffer(8));
+  // In NodeJS 0.8.28, 0.10.x and 0.11.0-0.11.3, buffer and view methods are own properties and the prototypes are empty.
+  var OWN_INSTANCE_METHODS = hasOwn(testView, 'setInt8');
+  if (OWN_INSTANCE_METHODS && !DataViewPrototype.setInt8) for (var key in testView) {
+    if (isCallable(testView[key])) createNonEnumerableProperty(DataViewPrototype, key, testView[key]);
+  }
+
+  // iOS Safari 7.x and NodeJS 0.11.4 truncate large values incorrectly
   var $setInt8 = uncurryThis(DataViewPrototype.setInt8);
   testView.setInt8(0, 2147483648);
   testView.setInt8(1, 2147483649);
-  if (testView.getInt8(0) || !testView.getInt8(1)) defineBuiltIns(DataViewPrototype, {
+  var INCORRECT_BYTE_SETTERS = testView.getInt8(0) || !testView.getInt8(1);
+  if (INCORRECT_BYTE_SETTERS) defineBuiltIns(DataViewPrototype, {
     setInt8: function setInt8(byteOffset, value) {
-      $setInt8(this, byteOffset, value << 24 >> 24);
+      $setInt8(aDataView(this), toIndex(byteOffset), value << 24 >> 24);
     },
     setUint8: function setUint8(byteOffset, value) {
-      $setInt8(this, byteOffset, value << 24 >> 24);
+      $setInt8(aDataView(this), toIndex(byteOffset), value << 24 >> 24);
     }
   }, { unsafe: true });
+
+  var methods, WRONG_INT32_VALUE;
+  // Probe the prototype since own methods can shadow fixes from another copy.
+  var INCORRECT_METHODS = fails(function () {
+    DataViewPrototype.setInt32.call(testView);
+    WRONG_INT32_VALUE = DataViewPrototype.getInt32.call(testView) !== 0;
+    return WRONG_INT32_VALUE;
+  });
+  if (INCORRECT_METHODS || OWN_INSTANCE_METHODS) {
+    var nativeMethods = {};
+    methods = {
+      getInt8: function getInt8(index) { return nativeMethods.getInt8(this, index); },
+      setInt8: function setInt8(index, value) { nativeMethods.setInt8(this, index, value); },
+      getUint8: function getUint8(index) { return nativeMethods.getUint8(this, index); },
+      setUint8: function setUint8(index, value) { nativeMethods.setUint8(this, index, value); },
+      getInt16: function getInt16(index) { return nativeMethods.getInt16(this, index, arguments.length > 1 && arguments[1]); },
+      setInt16: function setInt16(index, value) { nativeMethods.setInt16(this, index, value, arguments.length > 2 && arguments[2]); },
+      getUint16: function getUint16(index) { return nativeMethods.getUint16(this, index, arguments.length > 1 && arguments[1]); },
+      setUint16: function setUint16(index, value) { nativeMethods.setUint16(this, index, value, arguments.length > 2 && arguments[2]); },
+      getInt32: function getInt32(index) { return nativeMethods.getInt32(this, index, arguments.length > 1 && arguments[1]); },
+      setInt32: function setInt32(index, value) { nativeMethods.setInt32(this, index, value, arguments.length > 2 && arguments[2]); },
+      getUint32: function getUint32(index) { return nativeMethods.getUint32(this, index, arguments.length > 1 && arguments[1]); },
+      setUint32: function setUint32(index, value) { nativeMethods.setUint32(this, index, value, arguments.length > 2 && arguments[2]); },
+      getFloat32: function getFloat32(index) { return nativeMethods.getFloat32(this, index, arguments.length > 1 && arguments[1]); },
+      setFloat32: function setFloat32(index, value) { nativeMethods.setFloat32(this, index, value, arguments.length > 2 && arguments[2]); },
+      getFloat64: function getFloat64(index) { return nativeMethods.getFloat64(this, index, arguments.length > 1 && arguments[1]); },
+      setFloat64: function setFloat64(index, value) { nativeMethods.setFloat64(this, index, value, arguments.length > 2 && arguments[2]); }
+    };
+    if (INCORRECT_METHODS) for (var name in methods) {
+      if (INCORRECT_BYTE_SETTERS && (name === 'setInt8' || name === 'setUint8')) continue;
+      nativeMethods[name] = uncurryThis(DataViewPrototype[name]);
+      defineBuiltIn(DataViewPrototype, name, methods[name], { unsafe: true });
+    }
+    // NodeJS 0.11.4 stores -2147483648 for NaN instead of zero.
+    if (WRONG_INT32_VALUE) nativeMethods.setInt32 = nativeMethods.setUint32;
+  }
+
+  // V8 ~ Chrome 50-53 follows ES2015: accepts a negative `byteLength` and rejects a non-integer `byteOffset`
+  var INCORRECT_VIEW_ARGUMENTS = !fails(function () {
+    // eslint-disable-next-line no-new -- required for testing
+    new $DataView(new NativeArrayBuffer(1), 0, -1);
+  });
+  if (OWN_INSTANCE_METHODS || INCORRECT_VIEW_ARGUMENTS || $DataView.length !== 1) {
+    var NativeDataView = $DataView;
+
+    $DataView = function DataView(buffer /* , byteOffset, byteLength */) {
+      anInstance(this, DataViewPrototype);
+      var argumentsLength = arguments.length;
+      var byteOffset = argumentsLength > 1 ? arguments[1] : undefined;
+      var byteLength = argumentsLength > 2 ? arguments[2] : undefined;
+      if (INCORRECT_VIEW_ARGUMENTS) {
+        // the buffer is validated before the conversion of arguments
+        // eslint-disable-next-line no-new -- thrower
+        new NativeDataView(buffer);
+        byteOffset = toIndex(byteOffset);
+        if (byteLength !== undefined) byteLength = toIndex(byteLength);
+      }
+      var view = byteLength === undefined
+        ? new NativeDataView(buffer, byteOffset)
+        : new NativeDataView(buffer, byteOffset, byteLength);
+      // Let the corrected prototype methods handle calls on old NodeJS instances.
+      if (OWN_INSTANCE_METHODS) for (var method in methods) {
+        if (hasOwn(methods, method)) delete view[method];
+      }
+      return inheritIfRequired(view, this, $DataView);
+    };
+
+    $DataView[PROTOTYPE] = DataViewPrototype;
+
+    copyConstructorProperties($DataView, NativeDataView);
+  }
 }
 
 setToStringTag($ArrayBuffer, ARRAY_BUFFER);
@@ -708,11 +911,27 @@ var array_fill_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module
 var toObject = (to_object_namespaceFn());
 var toAbsoluteIndex = (to_absolute_index_namespaceFn());
 var lengthOfArrayLike = (length_of_array_like_namespaceFn());
+var fails = (fails_namespaceFn());
+
+// eslint-disable-next-line es/no-array-prototype-fill -- safe
+var nativeFill = [].fill;
+
+// the native method on an array-like with a non-writable element
+var fillLocked = function (length) {
+  return function () {
+    // eslint-disable-next-line es/no-object-defineproperty -- safe
+    nativeFill.call(Object.defineProperty({ length: length }, 0, { writable: false }));
+  };
+};
+
+// V8 ~ Chrome 45-47 reads the length of array-likes with `ToUint32` instead of `ToLength`
+// a negative length is tried only if the method stops on a non-writable element,
+// otherwise an engine with such a bug would write 2 ** 32 elements
+var CORRECT_NATIVE = nativeFill && fails(fillLocked(1)) && !fails(fillLocked(-1));
 
 // `Array.prototype.fill` method implementation
 // https://tc39.es/ecma262/#sec-array.prototype.fill
-// eslint-disable-next-line es/no-array-prototype-fill -- fallback included
-module.exports = [].fill || function fill(value /* , start = 0, end = @length */) {
+module.exports = CORRECT_NATIVE ? nativeFill : function fill(value /* , start = 0, end = @length */) {
   var O = toObject(this);
   var length = lengthOfArrayLike(O);
   var argumentsLength = arguments.length;
@@ -725,9 +944,39 @@ module.exports = [].fill || function fill(value /* , start = 0, end = @length */
 
 });
 
+// MODULE: ./node_modules/core-js/internals/array-has-index.js
+var array_has_index_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var $String = String;
+
+// V8 3.31 - 4.6 (Chrome 41-46, io.js 1-3, Node 4-5) skips inherited indices
+// beyond the length of a packed array when the key is a number.
+// Introduced by the splice optimization in https://issues.chromium.org/42207024#comment5
+// Removed from `in` in V8 4.7 by https://github.com/v8/v8/commit/3dc9b122fa9f7d551e05f5b9d7415bcfdcac92db
+// V8 fixed the same check in its array methods separately in https://github.com/v8/v8/commit/01d228f3cd0125250bb94f1330f9c697568a4768
+var NEEDS_STRING = true;
+try {
+  var array = [];
+  var prototype = { 0: 1 };
+  // eslint-disable-next-line es/no-object-setprototypeof -- detection
+  var setPrototypeOf = Object.setPrototypeOf;
+  if (setPrototypeOf) setPrototypeOf(array, prototype);
+  // eslint-disable-next-line no-proto -- fallback for engines without Object.setPrototypeOf
+  else array.__proto__ = prototype;
+  // With both setters missing, the literal still inherits in V8. IE <= 10 treats __proto__ as an own key.
+  NEEDS_STRING = '0' in array ? !(0 in array) : '0' in { __proto__: prototype };
+} catch (error) { /* empty */ }
+
+module.exports = function (object, index) {
+  return (NEEDS_STRING ? $String(index) : index) in object;
+};
+
+});
+
 // MODULE: ./node_modules/core-js/internals/array-includes.js
 var array_includes_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
+var hasIndex = (array_has_index_namespaceFn());
 var toIndexedObject = (to_indexed_object_namespaceFn());
 var toAbsoluteIndex = (to_absolute_index_namespaceFn());
 var lengthOfArrayLike = (length_of_array_like_namespaceFn());
@@ -748,7 +997,7 @@ var createMethod = function (IS_INCLUDES) {
       if (value !== value) return true;
     // Array#indexOf ignores holes, Array#includes - not
     } else for (;length > index; index++) {
-      if ((IS_INCLUDES || index in O) && O[index] === el) return IS_INCLUDES || index || 0;
+      if ((IS_INCLUDES || hasIndex(O, index)) && O[index] === el) return IS_INCLUDES || index || 0;
     } return !IS_INCLUDES && -1;
   };
 };
@@ -850,7 +1099,7 @@ var correct_prototype_getter_namespaceFn = /*#__PURE__*/__webpack_require__.cw(f
 var fails = (fails_namespaceFn());
 
 module.exports = !fails(function () {
-  function F() { /* empty */ }
+  var F = function () { /* empty */ };
   F.prototype.constructor = null;
   // eslint-disable-next-line es/no-object-getprototypeof -- required for testing
   return Object.getPrototypeOf(new F()) !== F.prototype;
@@ -920,8 +1169,11 @@ module.exports = function (O, key, value, options) {
     else defineGlobalProperty(key, value);
   } else {
     try {
-      if (!options.unsafe) delete O[key];
-      else if (O[key]) simple = true;
+      if (options.unsafe) {
+        if (O[key]) simple = true;
+      // In IE8- assigning to an existing built-in preserves its non-enumerability.
+      // In V8 `delete` switches built-ins to the slow dictionary mode.
+      } else if (simple) delete O[key];
     } catch (error) { /* empty */ }
     if (simple) O[key] = value;
     else definePropertyModule.f(O, key, {
@@ -982,41 +1234,56 @@ module.exports = !fails(function () {
 var detach_transferable_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var globalThis = (global_this_namespaceFn());
-var getBuiltInNodeModule = (get_built_in_node_module_namespaceFn());
+var uncurryThis = (function_uncurry_this_clause_namespaceFn());
+var arrayBufferByteLength = (array_buffer_byte_length_namespaceFn());
+var isDetached = (array_buffer_is_detached_namespaceFn());
+var enforceInternalState = (internal_state_namespaceFn().enforce);
+var postMessage = (message_channel_post_namespaceFn());
 var PROPER_STRUCTURED_CLONE_TRANSFER = (structured_clone_proper_transfer_namespaceFn());
 
 var structuredClone = globalThis.structuredClone;
-var $ArrayBuffer = globalThis.ArrayBuffer;
-var $MessageChannel = globalThis.MessageChannel;
-var detach = false;
-var WorkerThreads, channel, buffer, $detach;
+var TypeError = globalThis.TypeError;
+var supported, nativeTransfer, markDetached;
 
-if (PROPER_STRUCTURED_CLONE_TRANSFER) {
-  detach = function (transferable) {
-    structuredClone(transferable, { transfer: [transferable] });
-  };
-} else if ($ArrayBuffer) try {
-  if (!$MessageChannel) {
-    WorkerThreads = getBuiltInNodeModule('worker_threads');
-    if (WorkerThreads) $MessageChannel = WorkerThreads.MessageChannel;
-  }
-
-  if ($MessageChannel) {
-    channel = new $MessageChannel();
-    buffer = new $ArrayBuffer(2);
-
-    $detach = function (transferable) {
-      channel.port1.postMessage(null, [transferable]);
-    };
-
-    if (buffer.byteLength === 2) {
-      $detach(buffer);
-      if (buffer.byteLength === 0) detach = $detach;
+var isSupported = function () {
+  if (supported !== undefined) return supported;
+  var ArrayBuffer = globalThis.ArrayBuffer;
+  if (!ArrayBuffer) return PROPER_STRUCTURED_CLONE_TRANSFER;
+  supported = PROPER_STRUCTURED_CLONE_TRANSFER;
+  try {
+    // Capture the fallback before installing the transfer polyfill.
+    if (supported) nativeTransfer = !postMessage && uncurryThis(ArrayBuffer.prototype.transfer);
+    else {
+      var buffer = new ArrayBuffer(2);
+      if (buffer.byteLength !== 2) return false;
+      postMessage(null, [buffer]);
+      if (buffer.byteLength !== 0) return false;
+      // Firefox 41-44 accepts detached buffers in view constructors and structured cloning.
+      markDetached = !isDetached(buffer);
+      supported = true;
     }
-  }
-} catch (error) { /* empty */ }
+  } catch (error) { /* empty */ }
+  return supported;
+};
 
-module.exports = detach;
+var detach = function (transferable) {
+  if (!isSupported()) throw new TypeError('ArrayBuffer is not detachable');
+  if (PROPER_STRUCTURED_CLONE_TRANSFER) {
+    structuredClone(transferable, { transfer: [transferable] });
+    // A non-native structuredClone can leave the buffer attached.
+    if (isDetached(transferable)) return;
+  }
+  if (postMessage) {
+    postMessage(null, [transferable]);
+    if (markDetached && arrayBufferByteLength(transferable) === 0) enforceInternalState(transferable).detached = true;
+  } else if (nativeTransfer) try {
+    nativeTransfer(transferable);
+  } catch (error) { /* empty */ }
+};
+
+detach.isSupported = isSupported;
+// Defer the probe if ArrayBuffer is not installed yet.
+module.exports = (PROPER_STRUCTURED_CLONE_TRANSFER || !!postMessage) && (!globalThis.ArrayBuffer || isSupported()) && detach;
 
 });
 
@@ -1078,11 +1345,13 @@ var environment_v8_version_namespaceFn = /*#__PURE__*/__webpack_require__.cw(fun
 
 var globalThis = (global_this_namespaceFn());
 var userAgent = (environment_user_agent_namespaceFn());
+var ENVIRONMENT = (environment_namespaceFn());
 
 var process = globalThis.process;
 var Deno = globalThis.Deno;
 var versions = process && process.versions || Deno && Deno.version;
-var v8 = versions && versions.v8;
+// Bun is based on JavaScriptCore, but reports a V8 version for compatibility with NodeJS
+var v8 = versions && ENVIRONMENT !== 'BUN' && versions.v8;
 var match, version;
 
 if (v8) {
@@ -1094,7 +1363,7 @@ if (v8) {
 
 // BrowserFS NodeJS `process` polyfill incorrectly set `.v8` to `0.0`
 // so check `userAgent` even if `.v8` exists, but 0
-if (!version && userAgent) {
+if (!version && userAgent && !/Ladybird\//.test(userAgent)) {
   match = userAgent.match(/Edge\/(\d+)/);
   if (!match || match[1] >= 74) {
     match = userAgent.match(/Chrome\/(\d+)/);
@@ -1127,6 +1396,7 @@ module.exports = (function () {
   if (globalThis.Deno && typeof Deno.version == 'object') return 'DENO';
   if (classof(globalThis.process) === 'process') return 'NODE';
   if (globalThis.window && globalThis.document) return 'BROWSER';
+  if ('ScriptApp' in globalThis && 'Utilities' in globalThis) return 'GAS';
   return 'REST';
 })();
 
@@ -1142,21 +1412,26 @@ var defineBuiltIn = (define_built_in_namespaceFn());
 var defineGlobalProperty = (define_global_property_namespaceFn());
 var copyConstructorProperties = (copy_constructor_properties_namespaceFn());
 var isForced = (is_forced_namespaceFn());
+var isObject = (is_object_namespaceFn());
 
 /*
-  options.target         - name of the target object
-  options.global         - target is the global object
-  options.stat           - export as static methods of target
-  options.proto          - export as prototype methods of target
-  options.real           - real prototype method for the `pure` version
-  options.forced         - export even if the native feature is available
-  options.bind           - bind methods to the target, required for the `pure` version
-  options.wrap           - wrap constructors to preventing global pollution, required for the `pure` version
-  options.unsafe         - use the simple assignment of property instead of delete + defineProperty
-  options.sham           - add a flag to not completely full polyfills
-  options.enumerable     - export as enumerable property
-  options.dontCallGetSet - prevent calling a getter on target
-  options.name           - the .name of the function if it does not match the key
+  options.target          - name of the target object
+  options.global          - target is the global object
+  options.stat            - export as static methods of target
+  options.proto           - export as prototype methods of target
+  options.real            - real prototype method for the `pure` version
+  options.forced          - export even if the native feature is available
+  options.bind            - bind methods to the target, required for the `pure` version
+  options.wrap            - wrap constructors to preventing global pollution, required for the `pure` version
+  options.constructor     - the export is a constructor with a non-writable .prototype, otherwise .prototype is set to undefined
+  options.unsafe          - use the simple assignment of property instead of defineProperty
+  options.sham            - add a flag to not completely full polyfills
+  options.enumerable      - export as enumerable property
+  options.nonConfigurable - export as non-configurable property
+  options.nonWritable     - export as non-writable property
+  options.dontCallGetSet  - prevent calling a getter on target
+  options.name            - the .name of the function if it does not match the key
+  options.arity           - the .length of the function if it does not match its parameters
 */
 module.exports = function (options, source) {
   var TARGET = options.target;
@@ -1180,7 +1455,7 @@ module.exports = function (options, source) {
     // contained in target
     if (!FORCED && targetProperty !== undefined) {
       if (typeof sourceProperty == typeof targetProperty) continue;
-      copyConstructorProperties(sourceProperty, targetProperty);
+      if (isObject(sourceProperty) && isObject(targetProperty)) copyConstructorProperties(sourceProperty, targetProperty);
     }
     // add a flag to not completely full polyfills
     if (options.sham || (targetProperty && targetProperty.sham)) {
@@ -1293,7 +1568,7 @@ var NATIVE_BIND = (function_bind_native_namespaceFn());
 var FunctionPrototype = Function.prototype;
 var call = FunctionPrototype.call;
 // eslint-disable-next-line es/no-function-prototype-bind -- safe
-var uncurryThisWithBind = NATIVE_BIND && FunctionPrototype.bind.bind(call, call);
+var uncurryThisWithBind = NATIVE_BIND && FunctionPrototype.bind.bind(call);
 
 module.exports = NATIVE_BIND ? uncurryThisWithBind : function (fn) {
   return function () {
@@ -1306,7 +1581,9 @@ module.exports = NATIVE_BIND ? uncurryThisWithBind : function (fn) {
 // MODULE: ./node_modules/core-js/internals/get-built-in-node-module.js
 var get_built_in_node_module_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
+/* global __webpack_require__ -- webpack */
 var globalThis = (global_this_namespaceFn());
+var call = (function_call_namespaceFn());
 var IS_NODE = (environment_is_node_namespaceFn());
 
 module.exports = function (name) {
@@ -1315,6 +1592,16 @@ module.exports = function (name) {
       return globalThis.process.getBuiltinModule(name);
     } catch (error) { /* empty */ }
     try {
+      return globalThis.process.mainModule.require(name);
+    } catch (error) { /* empty */ }
+    try {
+      // a CommonJS module imported from ESM has no `process.mainModule`
+      // Referencing module here makes webpack 4 install accessors that IE8- cannot define.
+      if (false) // removed by dead control flow
+{}
+    } catch (error) { /* empty */ }
+    try {
+      // old Node REPL and `node -e` have global `require`, but no `mainModule`
       // eslint-disable-next-line no-new-func -- safe
       return Function('return require("' + name + '")')();
     } catch (error) { /* empty */ }
@@ -1339,10 +1626,20 @@ module.exports = function (namespace, method) {
 
 });
 
-// EXTERNAL MODULE: ./node_modules/core-js/internals/get-method.js
-var get_method_namespaceFn = function() {
-	return __webpack_require__(966);
+// MODULE: ./node_modules/core-js/internals/get-method.js
+var get_method_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var aCallable = (a_callable_namespaceFn());
+var isNullOrUndefined = (is_null_or_undefined_namespaceFn(1));
+
+// `GetMethod` abstract operation
+// https://tc39.es/ecma262/#sec-getmethod
+module.exports = function (V, P) {
+  var func = V[P];
+  return isNullOrUndefined(func) ? undefined : aCallable(func);
 };
+
+});
 
 // MODULE: ./node_modules/core-js/internals/global-this.js
 var global_this_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
@@ -1369,15 +1666,17 @@ module.exports =
 var has_own_property_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var uncurryThis = (function_uncurry_this_namespaceFn());
-var toObject = (to_object_namespaceFn());
+var requireObjectCoercible = (require_object_coercible_namespaceFn(1));
 
+// Rhino 1.7.15-1.9.3 `Object.hasOwn` rejects primitives.
+// Use `hasOwnProperty` to avoid feature detection in this widely used helper.
 var hasOwnProperty = uncurryThis({}.hasOwnProperty);
 
 // `HasOwnProperty` abstract operation
 // https://tc39.es/ecma262/#sec-hasownproperty
-// eslint-disable-next-line es/no-object-hasown -- safe
-module.exports = Object.hasOwn || function hasOwn(it, key) {
-  return hasOwnProperty(toObject(it), key);
+module.exports = function hasOwn(it, key) {
+  // `hasOwnProperty` boxes primitives but can convert the key before checking `this`.
+  return hasOwnProperty(requireObjectCoercible(it), key);
 };
 
 });
@@ -1385,7 +1684,8 @@ module.exports = Object.hasOwn || function hasOwn(it, key) {
 // MODULE: ./node_modules/core-js/internals/hidden-keys.js
 var hidden_keys_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-module.exports = {};
+// TODO: Remove the fallback in `core-js@4`
+module.exports = Object.create ? Object.create(null) : {};
 
 });
 
@@ -1655,10 +1955,22 @@ module.exports = {
 
 });
 
-// EXTERNAL MODULE: ./node_modules/core-js/internals/is-callable.js
-var is_callable_namespaceFn = function() {
-	return __webpack_require__(901);
+// MODULE: ./node_modules/core-js/internals/is-callable.js
+var is_callable_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+// https://tc39.es/ecma262/#sec-IsHTMLDDA-internal-slot
+var documentAll = typeof document == 'object' && document.all;
+
+// `IsCallable` abstract operation
+// https://tc39.es/ecma262/#sec-iscallable
+// eslint-disable-next-line unicorn/no-typeof-undefined -- required for testing
+module.exports = typeof documentAll == 'undefined' && documentAll !== undefined ? function (argument) {
+  return typeof argument == 'function' || argument === documentAll;
+} : function (argument) {
+  return typeof argument == 'function';
 };
+
+});
 
 // MODULE: ./node_modules/core-js/internals/is-forced.js
 var is_forced_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
@@ -1688,14 +2000,23 @@ module.exports = isForced;
 
 });
 
+// EXTERNAL MODULE: ./node_modules/core-js/internals/is-null-or-undefined.js
+var is_null_or_undefined_namespaceFn = function() {
+	return __webpack_require__(117);
+};
+
 // MODULE: ./node_modules/core-js/internals/is-object.js
 var is_object_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var isCallable = (is_callable_namespaceFn());
 
-module.exports = function (it) {
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function isObject(it) {
+  '@babel/helpers - typeof';
   return typeof it == 'object' ? it !== null : isCallable(it);
-};
+}
+
+module.exports = isObject;
 
 });
 
@@ -1719,17 +2040,39 @@ var is_pure_namespaceFn = function() {
 var is_symbol_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var getBuiltIn = (get_built_in_namespaceFn());
-var isCallable = (is_callable_namespaceFn());
+var hasOwn = (has_own_property_namespaceFn());
+var isObject = (is_object_namespaceFn());
 var isPrototypeOf = (object_is_prototype_of_namespaceFn());
+var shared = (shared_store_namespaceFn());
+var NATIVE_SYMBOL = (symbol_constructor_detection_namespaceFn());
 var USE_SYMBOL_AS_UID = (use_symbol_as_uid_namespaceFn());
 
-var $Object = Object;
-
-module.exports = USE_SYMBOL_AS_UID ? function (it) {
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function isNativeSymbol(it) {
+  '@babel/helpers - typeof';
   return typeof it == 'symbol';
-} : function (it) {
-  var $Symbol = getBuiltIn('Symbol');
-  return isCallable($Symbol) && isPrototypeOf($Symbol.prototype, $Object(it));
+}
+
+module.exports = USE_SYMBOL_AS_UID ? isNativeSymbol : function (it) {
+  // Standalone well-known symbol entries can expose their string keys before Symbol is installed.
+  if (typeof it === 'string') {
+    var wks = shared.wks;
+    for (var name in wks) {
+      if (hasOwn(wks, name) && wks[name] === it) return true;
+    }
+    return false;
+  }
+  if (!isObject(it)) return false;
+  if (shared.symbols) {
+    // Requiring internal-state here would introduce a cycle through to-property-key.
+    var state = shared.state && shared.state.get(it);
+    var key = shared.keys && shared.keys.state;
+    if (!state && key && hasOwn(it, key)) state = it[key];
+    return !!state && state.type === 'Symbol' && state.facade === it;
+  }
+  // An external Symbol shim can have its own objects and no core-js registry.
+  var $Symbol = NATIVE_SYMBOL && getBuiltIn('Symbol');
+  return !!$Symbol && isPrototypeOf($Symbol.prototype, it);
 };
 
 });
@@ -1815,7 +2158,7 @@ var math_float_round_namespaceFn = function() {
 // MODULE: ./node_modules/core-js/internals/math-fround.js
 var math_fround_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var floatRound = (math_float_round_namespaceFn());
+var floatRound = (math_float_round_namespaceFn(1));
 
 var FLOAT32_EPSILON = 1.1920928955078125e-7; // 2 ** -23;
 var FLOAT32_MAX_VALUE = 3.4028234663852886e+38; // 2 ** 128 - 2 ** 104
@@ -1834,6 +2177,36 @@ module.exports = Math.fround || function fround(x) {
 var math_trunc_namespaceFn = function() {
 	return __webpack_require__(741);
 };
+
+// MODULE: ./node_modules/core-js/internals/message-channel-post.js
+var message_channel_post_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var globalThis = (global_this_namespaceFn());
+var getBuiltInNodeModule = (get_built_in_node_module_namespaceFn());
+
+var $MessageChannel = globalThis.MessageChannel;
+var WorkerThreads;
+
+// Node < 15 has it only in `worker_threads`
+if (!$MessageChannel) {
+  WorkerThreads = getBuiltInNodeModule('worker_threads');
+  if (WorkerThreads) $MessageChannel = WorkerThreads.MessageChannel;
+}
+
+// a message nobody receives is held with its channel until the ports are closed,
+// so each message goes through a fresh channel, closed right after it
+module.exports = $MessageChannel && function (message, transfer) {
+  var channel = new $MessageChannel();
+  try {
+    if (transfer) channel.port1.postMessage(message, transfer);
+    else channel.port1.postMessage(message);
+  } finally {
+    channel.port1.close();
+    channel.port2.close();
+  }
+};
+
+});
 
 // MODULE: ./node_modules/core-js/internals/object-define-property.js
 var object_define_property_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(__unused_webpack_module, exports) {
@@ -1915,15 +2288,36 @@ exports.f = DESCRIPTORS ? $getOwnPropertyDescriptor : function getOwnPropertyDes
 // MODULE: ./node_modules/core-js/internals/object-get-own-property-names.js
 var object_get_own_property_names_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(__unused_webpack_module, exports) {
 
+var fails = (fails_namespaceFn());
+var getBuiltIn = (get_built_in_namespaceFn());
+var toIndexedObject = (to_indexed_object_namespaceFn());
 var internalObjectKeys = (object_keys_internal_namespaceFn());
 var enumBugKeys = (enum_bug_keys_namespaceFn());
 
+// eslint-disable-next-line es/no-object-getownpropertynames -- safe
+var nativeGetOwnPropertyNames = Object.getOwnPropertyNames;
+var ownKeys = getBuiltIn('Reflect', 'ownKeys');
+var Proxy = getBuiltIn('Proxy');
+var iterator = Proxy && getBuiltIn('Symbol', 'iterator');
 var hiddenKeys = enumBugKeys.concat('length', 'prototype');
+
+// Rhino throws if a proxy's ownKeys trap reports a symbol.
+var PROXY_SYMBOL_BUG = ownKeys && typeof iterator == 'symbol' && !fails(function () {
+  var proxy = new Proxy({}, { ownKeys: function () { return [iterator]; } });
+  return !fails(function () { return nativeGetOwnPropertyNames(proxy).length; }) || ownKeys(proxy)[0] !== iterator;
+});
 
 // `Object.getOwnPropertyNames` method
 // https://tc39.es/ecma262/#sec-object.getownpropertynames
-// eslint-disable-next-line es/no-object-getownpropertynames -- safe
-exports.f = Object.getOwnPropertyNames || function getOwnPropertyNames(O) {
+exports.f = PROXY_SYMBOL_BUG ? function getOwnPropertyNames(O) {
+  var keys = ownKeys(toIndexedObject(O));
+  var length = 0;
+  for (var i = 0; i < keys.length; i++) {
+    if (typeof keys[i] == 'string') keys[length++] = keys[i];
+  }
+  keys.length = length;
+  return keys;
+} : nativeGetOwnPropertyNames || function getOwnPropertyNames(O) {
   return internalObjectKeys(O, hiddenKeys);
 };
 
@@ -2021,7 +2415,7 @@ var object_set_prototype_of_namespaceFn = /*#__PURE__*/__webpack_require__.cw(fu
 /* eslint-disable no-proto -- safe */
 var uncurryThisAccessor = (function_uncurry_this_accessor_namespaceFn());
 var isObject = (is_object_namespaceFn());
-var requireObjectCoercible = (require_object_coercible_namespaceFn());
+var requireObjectCoercible = (require_object_coercible_namespaceFn(1));
 var aPossiblePrototype = (a_possible_prototype_namespaceFn());
 
 // `Object.setPrototypeOf` method
@@ -2087,20 +2481,60 @@ module.exports = function (input, pref) {
 // MODULE: ./node_modules/core-js/internals/own-keys.js
 var own_keys_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var getBuiltIn = (get_built_in_namespaceFn());
+var globalThis = (global_this_namespaceFn());
 var uncurryThis = (function_uncurry_this_namespaceFn());
+var V8_NAMES_ORDER_BUG = (v8_names_order_bug_namespaceFn());
 var getOwnPropertyNamesModule = (object_get_own_property_names_namespaceFn());
-var getOwnPropertySymbolsModule = (object_get_own_property_symbols_namespaceFn());
+var getOwnPropertySymbolsModule = (object_get_own_property_symbols_namespaceFn(1));
 var anObject = (an_object_namespaceFn());
 
-var concat = uncurryThis([].concat);
+var result = globalThis.Reflect && globalThis.Reflect.ownKeys;
 
-// all object keys, includes non-enumerable and symbols
-module.exports = getBuiltIn('Reflect', 'ownKeys') || function ownKeys(it) {
-  var keys = getOwnPropertyNamesModule.f(anObject(it));
-  var getOwnPropertySymbols = getOwnPropertySymbolsModule.f;
-  return getOwnPropertySymbols ? concat(keys, getOwnPropertySymbols(it)) : keys;
-};
+if (!result) {
+  var $String = String;
+  var concat = uncurryThis([].concat);
+  // eslint-disable-next-line es/no-object-keys -- safe
+  var nativeObjectKeys = Object.keys;
+  // eslint-disable-next-line es/no-object-create -- safe
+  var nativeObjectCreate = Object.create;
+
+  // True when `names` already matches `Object.keys` order (or has <= 1 non-index key) without migrating `it`.
+  var hasOrderedNames = function (it, names) {
+    var length = names.length;
+    if (length < 2) return true;
+    var key = names[length - 2];
+    var number = key >>> 0;
+    if ($String(number) === key && number !== 0xFFFFFFFF) return true;
+    var keys = nativeObjectKeys(it);
+    if (keys.length !== length) return false;
+    for (var index = 0; index < length; index++) {
+      if (names[index] !== keys[index]) return false;
+    }
+    return true;
+  };
+
+  // all object keys, includes non-enumerable and symbols
+  result = function ownKeys(it) {
+    anObject(it);
+    var names = getOwnPropertyNamesModule.f(it);
+    var getOwnPropertySymbols = getOwnPropertySymbolsModule.f;
+    var symbols = getOwnPropertySymbols ? getOwnPropertySymbols(it) : null;
+    if (V8_NAMES_ORDER_BUG && it !== globalThis) {
+      var namesOrdered = hasOrderedNames(it, names);
+      var symbolsUnordered = symbols && symbols.length > 1;
+      if (!namesOrdered || symbolsUnordered) {
+        // Using `it` as a prototype triggers V8 `MigrateSlowToFast`, restoring exact creation order
+        // for strings, non-enumerables, and symbols up to V8's fast-property limit (~1022 properties).
+        nativeObjectCreate(it);
+        if (!namesOrdered) names = getOwnPropertyNamesModule.f(it);
+        if (symbolsUnordered) symbols = getOwnPropertySymbols(it);
+      }
+    }
+    return symbols && symbols.length ? concat(names, symbols) : names;
+  };
+}
+
+module.exports = result;
 
 });
 
@@ -2176,7 +2610,7 @@ module.exports = function (key) {
 // MODULE: ./node_modules/core-js/internals/shared-store.js
 var shared_store_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var IS_PURE = (is_pure_namespaceFn());
+var IS_PURE = (is_pure_namespaceFn(1));
 var globalThis = (global_this_namespaceFn());
 var defineGlobalProperty = (define_global_property_namespaceFn());
 
@@ -2184,10 +2618,11 @@ var SHARED = '__core-js_shared__';
 var store = module.exports = globalThis[SHARED] || defineGlobalProperty(SHARED, {});
 
 (store.versions || (store.versions = [])).push({
-  version: '3.51.0',
+  version: '3.52.0',
   mode: IS_PURE ? 'pure' : 'global',
+  // eslint-disable-next-line no-restricted-syntax -- the copyright stays readable in the sources
   copyright: '© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved.',
-  license: 'https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE',
+  license: 'https://github.com/zloirock/core-js/blob/v3.52.0/LICENSE',
   source: 'https://github.com/zloirock/core-js'
 });
 
@@ -2219,7 +2654,10 @@ var structuredClone = globalThis.structuredClone;
 module.exports = !!structuredClone && !fails(function () {
   // prevent V8 ArrayBufferDetaching protector cell invalidation and performance degradation
   // https://github.com/zloirock/core-js/issues/679
-  if ((ENVIRONMENT === 'DENO' && V8 > 92) || (ENVIRONMENT === 'NODE' && V8 > 94) || (ENVIRONMENT === 'BROWSER' && V8 > 97)) return false;
+  if (!V8 && ENVIRONMENT === 'CLOUDFLARE') return false;
+  // Deno 1.13 (V8 9.3) supports MessagePort transfer, but not ArrayBuffer transfer.
+  // https://github.com/denoland/deno/pull/11840
+  if ((ENVIRONMENT === 'DENO' && V8 > 93) || (ENVIRONMENT === 'NODE' && V8 > 94) || V8 > 97) return false;
   var buffer = new ArrayBuffer(8);
   var clone = structuredClone(buffer, { transfer: [buffer] });
   return buffer.byteLength !== 0 || clone.byteLength !== 8;
@@ -2292,11 +2730,13 @@ module.exports = function (it) {
 // MODULE: ./node_modules/core-js/internals/to-indexed-object.js
 var to_indexed_object_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-// toObject with fallback for non-array-like ES3 strings
+var toObject = (to_object_namespaceFn());
 var IndexedObject = (indexed_object_namespaceFn());
-var requireObjectCoercible = (require_object_coercible_namespaceFn());
+var requireObjectCoercible = (require_object_coercible_namespaceFn(1));
 
-module.exports = function (it) {
+// Reuse ToObject unless string indices need the legacy fallback.
+// IndexedObject itself must still accept nullish sources in Object.assign.
+module.exports = IndexedObject === Object ? toObject : function (it) {
   return IndexedObject(requireObjectCoercible(it));
 };
 
@@ -2305,7 +2745,7 @@ module.exports = function (it) {
 // MODULE: ./node_modules/core-js/internals/to-integer-or-infinity.js
 var to_integer_or_infinity_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var trunc = (math_trunc_namespaceFn());
+var trunc = (math_trunc_namespaceFn(1));
 
 // `ToIntegerOrInfinity` abstract operation
 // https://tc39.es/ecma262/#sec-tointegerorinfinity
@@ -2333,10 +2773,24 @@ module.exports = function (argument) {
 
 });
 
-// EXTERNAL MODULE: ./node_modules/core-js/internals/to-object.js
-var to_object_namespaceFn = function() {
-	return __webpack_require__(981);
+// MODULE: ./node_modules/core-js/internals/to-object.js
+var to_object_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var isObject = (is_object_namespaceFn());
+var requireObjectCoercible = (require_object_coercible_namespaceFn(1));
+
+var $Object = Object;
+
+// `ToObject` abstract operation
+// https://tc39.es/ecma262/#sec-toobject
+module.exports = function (argument) {
+  // Rhino can report `typeof this === 'object'` even when `this === undefined`.
+  requireObjectCoercible(argument);
+  // In Rhino < 1.9, `Object(x)` replaces a null prototype with `Object.prototype`.
+  return isObject(argument) ? argument : $Object(argument);
 };
+
+});
 
 // MODULE: ./node_modules/core-js/internals/to-primitive.js
 var to_primitive_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
@@ -2357,7 +2811,7 @@ module.exports = function (input, pref) {
   if (!isObject(input) || isSymbol(input)) return input;
   var exoticToPrim = getMethod(input, TO_PRIMITIVE);
   var result;
-  if (exoticToPrim) {
+  if (exoticToPrim !== undefined) {
     if (pref === undefined) pref = 'default';
     result = call(exoticToPrim, input, pref);
     if (!isObject(result) || isSymbol(result)) return result;
@@ -2375,11 +2829,15 @@ var to_property_key_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(m
 var toPrimitive = (to_primitive_namespaceFn());
 var isSymbol = (is_symbol_namespaceFn());
 
+var $String = String;
+
 // `ToPropertyKey` abstract operation
 // https://tc39.es/ecma262/#sec-topropertykey
 module.exports = function (argument) {
   var key = toPrimitive(argument, 'string');
-  return isSymbol(key) ? key : key + '';
+  // Rhino 1.7.14 - 1.9.2 can treat a concatenated array index as a named property in Object.defineProperty.
+  // https://github.com/mozilla/rhino/issues/2600
+  return isSymbol(key) ? key : $String(key);
 };
 
 });
@@ -2397,6 +2855,11 @@ test[TO_STRING_TAG] = 'z';
 module.exports = String(test) === '[object z]';
 
 });
+
+// EXTERNAL MODULE: ./node_modules/core-js/internals/try-to-string.js
+var try_to_string_namespaceFn = function() {
+	return __webpack_require__(823);
+};
 
 // MODULE: ./node_modules/core-js/internals/uid.js
 var uid_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
@@ -2419,9 +2882,32 @@ var use_symbol_as_uid_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function
 /* eslint-disable es/no-symbol -- required for testing */
 var NATIVE_SYMBOL = (symbol_constructor_detection_namespaceFn());
 
-module.exports = NATIVE_SYMBOL &&
-  !Symbol.sham &&
-  typeof Symbol.iterator == 'symbol';
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function canUseSymbol() {
+  '@babel/helpers - typeof';
+  return !Symbol.sham && typeof Symbol.iterator == 'symbol';
+}
+
+module.exports = NATIVE_SYMBOL && canUseSymbol();
+
+});
+
+// MODULE: ./node_modules/core-js/internals/v8-names-order-bug.js
+var v8_names_order_bug_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var DESCRIPTORS = (descriptors_namespaceFn());
+var fails = (fails_namespaceFn());
+
+// `Object.getOwnPropertyNames` in V8 < 4.9 (Chrome < 49, Node < 6) returns dictionary keys in hash table order.
+module.exports = DESCRIPTORS && fails(function () {
+  var object = { _: 0 };
+  var keys = 'qwertyuiopasdfghjklz';
+  var index = 0;
+  while (index < keys.length) object[keys.charAt(index)] = index++;
+  delete object._;
+  // eslint-disable-next-line es/no-object-getownpropertynames -- required for testing
+  return Object.getOwnPropertyNames(object).join('') !== keys;
+});
 
 });
 
@@ -2432,7 +2918,7 @@ var DESCRIPTORS = (descriptors_namespaceFn());
 var fails = (fails_namespaceFn());
 
 // V8 ~ Chrome 36-
-// https://bugs.chromium.org/p/v8/issues/detail?id=3334
+// https://issues.chromium.org/issues/41480541
 module.exports = DESCRIPTORS && fails(function () {
   // eslint-disable-next-line es/no-object-defineproperty -- required for testing
   return Object.defineProperty(function () { /* empty */ }, 'prototype', {
@@ -2531,18 +3017,25 @@ setSpecies(ARRAY_BUFFER);
 var es_array_buffer_detached_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() {
 
 var DESCRIPTORS = (descriptors_namespaceFn());
+var fails = (fails_namespaceFn());
 var defineBuiltInAccessor = (define_built_in_accessor_namespaceFn());
+var uncurryThisAccessor = (function_uncurry_this_accessor_namespaceFn());
+var arrayBufferByteLength = (array_buffer_byte_length_namespaceFn());
 var isDetached = (array_buffer_is_detached_namespaceFn());
 
 var ArrayBufferPrototype = ArrayBuffer.prototype;
+var nativeGetter = uncurryThisAccessor(ArrayBufferPrototype, 'detached', 'get');
 
 // `ArrayBuffer.prototype.detached` getter
 // https://tc39.es/ecma262/#sec-get-arraybuffer.prototype.detached
-if (DESCRIPTORS && !('detached' in ArrayBufferPrototype)) {
+if (DESCRIPTORS && (!nativeGetter || !fails(function () {
+  // Older full polyfills accepted receivers without ArrayBuffer internal state.
+  nativeGetter({});
+}))) {
   defineBuiltInAccessor(ArrayBufferPrototype, 'detached', {
     configurable: true,
     get: function detached() {
-      return isDetached(this);
+      return !arrayBufferByteLength(this) && isDetached(this);
     }
   });
 }
@@ -2554,34 +3047,78 @@ var es_array_buffer_slice_namespaceFn = /*#__PURE__*/__webpack_require__.cw(func
 
 var $ = (export_namespaceFn());
 var uncurryThis = (function_uncurry_this_clause_namespaceFn());
+var getOwnPropertyDescriptor = (object_get_own_property_descriptor_namespaceFn().f);
+var getPrototypeOf = (object_get_prototype_of_namespaceFn());
+var setPrototypeOf = (object_set_prototype_of_namespaceFn());
 var fails = (fails_namespaceFn());
+var TO_STRING_TAG_SUPPORT = (to_string_tag_support_namespaceFn());
 var ArrayBufferModule = (array_buffer_namespaceFn());
-var anObject = (an_object_namespaceFn());
+var arrayBufferByteLength = (array_buffer_byte_length_namespaceFn());
+var notDetached = (array_buffer_not_detached_namespaceFn());
+var detach = (detach_transferable_namespaceFn());
+var PROPER_STRUCTURED_CLONE_TRANSFER = (structured_clone_proper_transfer_namespaceFn());
 var toAbsoluteIndex = (to_absolute_index_namespaceFn());
 var toLength = (to_length_namespaceFn());
 
 var ArrayBuffer = ArrayBufferModule.ArrayBuffer;
 var DataView = ArrayBufferModule.DataView;
+var ArrayBufferPrototype = ArrayBuffer.prototype;
 var DataViewPrototype = DataView.prototype;
-var nativeArrayBufferSlice = uncurryThis(ArrayBuffer.prototype.slice);
+// in NodeJS 0.11.0-0.11.3, `slice` is an own property of each buffer and fails on a missing or undefined argument
+var OWN_SLICE = !ArrayBufferPrototype.slice && new ArrayBuffer(1).slice;
+var nativeArrayBufferSlice = uncurryThis(ArrayBufferPrototype.slice || OWN_SLICE);
 var getUint8 = uncurryThis(DataViewPrototype.getUint8);
 var setUint8 = uncurryThis(DataViewPrototype.setUint8);
 
+var LOST_PROTOTYPE = false;
 var INCORRECT_SLICE = fails(function () {
-  return !new ArrayBuffer(2).slice(1, undefined).byteLength;
+  // FF < 46, NodeJS 0.11.0-0.11.3 and Safari < 12.1 take `undefined` as 0;
+  // Rhino adds `byteLength` to negative fractional indices before truncating toward zero
+  // https://github.com/mozilla/rhino/issues/2684
+  var sliced = new ArrayBuffer(2).slice(-0.5, undefined);
+  // Rhino < 1.8 loses the prototype. In newer engines a species constructor can deliberately return one with a null prototype.
+  LOST_PROTOTYPE = getPrototypeOf(sliced) !== ArrayBufferPrototype;
+  return LOST_PROTOTYPE || sliced.byteLength !== 2;
+}) || !PROPER_STRUCTURED_CLONE_TRANSFER && !fails(function () {
+  // V8 ~ Chrome < 52 and Safari < 14.1 return an empty buffer for a detached one
+  // modern engines are not checked: a buffer detached on loading would invalidate the V8 protector
+  var buffer = new ArrayBuffer(1);
+  detach(buffer);
+  buffer.slice();
+});
+
+var UNRELIABLE_LENGTH = INCORRECT_SLICE && fails(function () {
+  // In Firefox 15 the prototype descriptor throws and repeated length checks are expensive.
+  var descriptor = getOwnPropertyDescriptor(ArrayBufferPrototype, 'byteLength');
+  // In Safari 10 a second length check can read @@toStringTag if argument conversion changed the prototype.
+  return TO_STRING_TAG_SUPPORT && !(descriptor && descriptor.get);
 });
 
 // `ArrayBuffer.prototype.slice` method
 // https://tc39.es/ecma262/#sec-arraybuffer.prototype.slice
 $({ target: 'ArrayBuffer', proto: true, unsafe: true, forced: INCORRECT_SLICE }, {
   slice: function slice(start, end) {
-    if (nativeArrayBufferSlice && end === undefined) {
-      return nativeArrayBufferSlice(anObject(this), start); // FF fix
-    }
-    var length = anObject(this).byteLength;
+    var length = arrayBufferByteLength(this);
+    // A non-zero internal byte length rules out detachment.
+    var checkDetached = UNRELIABLE_LENGTH || !length;
+    // FF < 46, V8 ~ Chrome < 52 and Safari < 14.1 return an empty buffer for a detached one
+    if (checkDetached) notDetached(this);
     var first = toAbsoluteIndex(start, length);
     var fin = toAbsoluteIndex(end === undefined ? length : end, length);
-    var result = new ArrayBuffer(toLength(fin - first));
+    var result;
+    if (nativeArrayBufferSlice) {
+      // the native method gets normalized indices: FF < 46 and other old engines take `undefined` as the end for 0,
+      // NodeJS 0.11.0-0.11.3 converts arguments to int32
+      result = nativeArrayBufferSlice(this, first, fin);
+      // argument conversion or the species constructor may have detached the receiver
+      if (checkDetached || !arrayBufferByteLength(this)) notDetached(this);
+      if (OWN_SLICE) delete result.slice;
+      if (LOST_PROTOTYPE && setPrototypeOf) setPrototypeOf(result, ArrayBufferPrototype);
+      return result;
+    }
+    notDetached(this);
+    result = new ArrayBuffer(toLength(fin - first));
+    if (first >= fin) return result;
     var viewSource = new DataView(this);
     var viewTarget = new DataView(result);
     var index = 0;
@@ -2598,10 +3135,11 @@ var es_array_buffer_transfer_to_fixed_length_namespaceFn = /*#__PURE__*/__webpac
 
 var $ = (export_namespaceFn());
 var $transfer = (array_buffer_transfer_namespaceFn());
+var FORCED = (array_buffer_transfer_forced_namespaceFn());
 
 // `ArrayBuffer.prototype.transferToFixedLength` method
 // https://tc39.es/ecma262/#sec-arraybuffer.prototype.transfertofixedlength
-if ($transfer) $({ target: 'ArrayBuffer', proto: true }, {
+if ($transfer) $({ target: 'ArrayBuffer', proto: true, forced: FORCED }, {
   transferToFixedLength: function transferToFixedLength() {
     return $transfer(this, arguments.length ? arguments[0] : undefined, false);
   }
@@ -2614,10 +3152,11 @@ var es_array_buffer_transfer_namespaceFn = /*#__PURE__*/__webpack_require__.cw(f
 
 var $ = (export_namespaceFn());
 var $transfer = (array_buffer_transfer_namespaceFn());
+var FORCED = (array_buffer_transfer_forced_namespaceFn());
 
 // `ArrayBuffer.prototype.transfer` method
 // https://tc39.es/ecma262/#sec-arraybuffer.prototype.transfer
-if ($transfer) $({ target: 'ArrayBuffer', proto: true }, {
+if ($transfer) $({ target: 'ArrayBuffer', proto: true, forced: FORCED }, {
   transfer: function transfer() {
     return $transfer(this, arguments.length ? arguments[0] : undefined, true);
   }
@@ -2629,14 +3168,20 @@ if ($transfer) $({ target: 'ArrayBuffer', proto: true }, {
 var es_data_view_constructor_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() {
 
 var $ = (export_namespaceFn());
+var globalThis = (global_this_namespaceFn());
 var ArrayBufferModule = (array_buffer_namespaceFn());
-var NATIVE_ARRAY_BUFFER = (array_buffer_basic_detection_namespaceFn());
+
+var $DataView = ArrayBufferModule.DataView;
+var FORCED = globalThis.DataView !== $DataView;
 
 // `DataView` constructor
 // https://tc39.es/ecma262/#sec-dataview-constructor
-$({ global: true, constructor: true, forced: !NATIVE_ARRAY_BUFFER }, {
-  DataView: ArrayBufferModule.DataView
+$({ global: true, constructor: true, forced: FORCED }, {
+  DataView: $DataView
 });
+
+// The wrapper shares the native prototype. Set its constructor only when the export installed the wrapper.
+if (FORCED && globalThis.DataView === $DataView) $DataView.prototype.constructor = $DataView;
 
 });
 
@@ -2655,7 +3200,7 @@ var globalThis = (global_this_namespaceFn());
 var setToStringTag = (set_to_string_tag_namespaceFn());
 
 // JSON[@@toStringTag] property
-// https://tc39.es/ecma262/#sec-json-@@tostringtag
+// https://tc39.es/ecma262/#sec-json-%symbol.tostringtag%
 setToStringTag(globalThis.JSON, 'JSON', true);
 
 });
@@ -2666,7 +3211,7 @@ var es_math_to_string_tag_namespaceFn = /*#__PURE__*/__webpack_require__.cw(func
 var setToStringTag = (set_to_string_tag_namespaceFn());
 
 // Math[@@toStringTag] property
-// https://tc39.es/ecma262/#sec-math-@@tostringtag
+// https://tc39.es/ecma262/#sec-math-%symbol.tostringtag%
 setToStringTag(Math, 'Math', true);
 
 });
@@ -2677,16 +3222,22 @@ var es_object_get_own_property_descriptor_namespaceFn = /*#__PURE__*/__webpack_r
 var $ = (export_namespaceFn());
 var fails = (fails_namespaceFn());
 var toIndexedObject = (to_indexed_object_namespaceFn());
+var toPropertyKey = (to_property_key_namespaceFn());
 var nativeGetOwnPropertyDescriptor = (object_get_own_property_descriptor_namespaceFn().f);
 var DESCRIPTORS = (descriptors_namespaceFn());
 
-var FORCED = !DESCRIPTORS || fails(function () { nativeGetOwnPropertyDescriptor(1); });
+var FORCED = !DESCRIPTORS || fails(function () {
+  nativeGetOwnPropertyDescriptor(1);
+  // Rhino 1.7.13-1.9.3 misses dense array indices when the key needs conversion.
+  // https://github.com/mozilla/rhino/issues/2600
+  return !nativeGetOwnPropertyDescriptor([1], [0]);
+});
 
 // `Object.getOwnPropertyDescriptor` method
 // https://tc39.es/ecma262/#sec-object.getownpropertydescriptor
 $({ target: 'Object', stat: true, forced: FORCED, sham: !DESCRIPTORS }, {
   getOwnPropertyDescriptor: function getOwnPropertyDescriptor(it, key) {
-    return nativeGetOwnPropertyDescriptor(toIndexedObject(it), key);
+    return nativeGetOwnPropertyDescriptor(toIndexedObject(it), toPropertyKey(key));
   }
 });
 
@@ -2719,7 +3270,7 @@ var setToStringTag = (set_to_string_tag_namespaceFn());
 defineWellKnownSymbol('toStringTag');
 
 // `Symbol.prototype[@@toStringTag]` property
-// https://tc39.es/ecma262/#sec-symbol.prototype-@@tostringtag
+// https://tc39.es/ecma262/#sec-symbol.prototype-%symbol.tostringtag%
 setToStringTag(getBuiltIn('Symbol'), 'Symbol');
 
 });
