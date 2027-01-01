@@ -50,7 +50,7 @@ module.exports = function (it) {
 
 
 // we can't use just `it == null` since of `document.all` special case
-// https://tc39.es/ecma262/#sec-IsHTMLDDA-internal-slot-aec
+// https://tc39.es/ecma262/#sec-islooselyequal
 module.exports = function (it) {
   return it === null || it === undefined;
 };
@@ -173,7 +173,7 @@ var __webpack_exports__ = {};
 var a_callable_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var isCallable = (is_callable_namespaceFn());
-var tryToString = (try_to_string_namespaceFn());
+var tryToString = (try_to_string_namespaceFn(1));
 
 var $TypeError = TypeError;
 
@@ -221,6 +221,7 @@ var array_from_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module
 
 var bind = (function_bind_context_namespaceFn());
 var call = (function_call_namespaceFn());
+var anObject = (an_object_namespaceFn());
 var toObject = (to_object_namespaceFn());
 var callWithSafeIterationClosing = (call_with_safe_iteration_closing_namespaceFn());
 var isArrayIteratorMethod = (is_array_iterator_method_namespaceFn());
@@ -231,7 +232,7 @@ var setArrayLength = (array_set_length_namespaceFn());
 var getIterator = (get_iterator_internal_namespaceFn());
 var getIteratorMethod = (get_iterator_method_internal_namespaceFn());
 var iteratorClose = (iterator_close_namespaceFn());
-var doesNotExceedSafeInteger = (does_not_exceed_safe_integer_namespaceFn());
+var doesNotExceedSafeInteger = (does_not_exceed_safe_integer_namespaceFn(1));
 
 var $Array = Array;
 
@@ -244,23 +245,20 @@ module.exports = function from(arrayLike /* , mapfn = undefined, thisArg = undef
   var mapping = mapfn !== undefined;
   if (mapping) mapfn = bind(mapfn, argumentsLength > 2 ? arguments[2] : undefined);
   var O = toObject(arrayLike);
-  var iteratorMethod = getIteratorMethod(O);
+  var iteratorMethod = getIteratorMethod(arrayLike);
   var index = 0;
   var length, result, step, iterator, next, value;
   // if the target is not iterable or it's an array with the default iterator - use a simple case
-  if (iteratorMethod && !(this === $Array && isArrayIteratorMethod(iteratorMethod))) {
+  if (iteratorMethod !== undefined && !(this === $Array && isArrayIteratorMethod(iteratorMethod))) {
     result = IS_CONSTRUCTOR ? new this() : [];
-    iterator = getIterator(O, iteratorMethod);
+    iterator = getIterator(arrayLike, iteratorMethod);
     next = iterator.next;
-    for (;!(step = call(next, iterator)).done; index++) {
-      try {
-        doesNotExceedSafeInteger(index);
-      } catch (error) {
-        iteratorClose(iterator, 'throw', error);
-      }
+    while (!(step = anObject(call(next, iterator))).done) {
       value = mapping ? callWithSafeIterationClosing(iterator, mapfn, [step.value, index], true) : step.value;
       try {
-        createProperty(result, index, value);
+        createProperty(result, index++, value);
+        // the index of the next value should be checked before requesting it
+        doesNotExceedSafeInteger(index + 1);
       } catch (error) {
         iteratorClose(iterator, 'throw', error);
       }
@@ -271,6 +269,8 @@ module.exports = function from(arrayLike /* , mapfn = undefined, thisArg = undef
     for (;length > index; index++) {
       value = mapping ? mapfn(O[index], index) : O[index];
       createProperty(result, index, value);
+      // array iterators check the length on each step
+      if (iteratorMethod !== undefined) length = lengthOfArrayLike(O);
     }
   }
   setArrayLength(result, index);
@@ -279,9 +279,39 @@ module.exports = function from(arrayLike /* , mapfn = undefined, thisArg = undef
 
 });
 
+// MODULE: ./node_modules/core-js/internals/array-has-index.js
+var array_has_index_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var $String = String;
+
+// V8 3.31 - 4.6 (Chrome 41-46, io.js 1-3, Node 4-5) skips inherited indices
+// beyond the length of a packed array when the key is a number.
+// Introduced by the splice optimization in https://issues.chromium.org/42207024#comment5
+// Removed from `in` in V8 4.7 by https://github.com/v8/v8/commit/3dc9b122fa9f7d551e05f5b9d7415bcfdcac92db
+// V8 fixed the same check in its array methods separately in https://github.com/v8/v8/commit/01d228f3cd0125250bb94f1330f9c697568a4768
+var NEEDS_STRING = true;
+try {
+  var array = [];
+  var prototype = { 0: 1 };
+  // eslint-disable-next-line es/no-object-setprototypeof -- detection
+  var setPrototypeOf = Object.setPrototypeOf;
+  if (setPrototypeOf) setPrototypeOf(array, prototype);
+  // eslint-disable-next-line no-proto -- fallback for engines without Object.setPrototypeOf
+  else array.__proto__ = prototype;
+  // With both setters missing, the literal still inherits in V8. IE <= 10 treats __proto__ as an own key.
+  NEEDS_STRING = '0' in array ? !(0 in array) : '0' in { __proto__: prototype };
+} catch (error) { /* empty */ }
+
+module.exports = function (object, index) {
+  return (NEEDS_STRING ? $String(index) : index) in object;
+};
+
+});
+
 // MODULE: ./node_modules/core-js/internals/array-includes.js
 var array_includes_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
+var hasIndex = (array_has_index_namespaceFn());
 var toIndexedObject = (to_indexed_object_namespaceFn());
 var toAbsoluteIndex = (to_absolute_index_namespaceFn());
 var lengthOfArrayLike = (length_of_array_like_namespaceFn());
@@ -302,7 +332,7 @@ var createMethod = function (IS_INCLUDES) {
       if (value !== value) return true;
     // Array#indexOf ignores holes, Array#includes - not
     } else for (;length > index; index++) {
-      if ((IS_INCLUDES || index in O) && O[index] === el) return IS_INCLUDES || index || 0;
+      if ((IS_INCLUDES || hasIndex(O, index)) && O[index] === el) return IS_INCLUDES || index || 0;
     } return !IS_INCLUDES && -1;
   };
 };
@@ -365,59 +395,84 @@ module.exports = SILENT_ON_NON_WRITABLE_LENGTH_SET ? function (O, length) {
 
 });
 
-// MODULE: ./node_modules/core-js/internals/array-slice.js
-var array_slice_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+// MODULE: ./node_modules/core-js/internals/array-slice-simple.js
+var array_slice_simple_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var uncurryThis = (function_uncurry_this_namespaceFn());
+var DESCRIPTORS = (descriptors_namespaceFn());
+var createPropertyDescriptor = (create_property_descriptor_namespaceFn());
 
-module.exports = uncurryThis([].slice);
+var $Array = Array;
+// eslint-disable-next-line es/no-object-defineproperty -- guarded by DESCRIPTORS
+var defineProperty = Object.defineProperty;
+
+// Dense internal lists with normalized bounds. Avoid Array species and inherited index setters.
+module.exports = function (list, start, end) {
+  var k = start || 0;
+  var fin = end === undefined ? list.length : end;
+  var result = new $Array(fin > k ? fin - k : 0);
+  for (var n = 0; k < fin; k++, n++) {
+    var value = list[k];
+    if (DESCRIPTORS && n in result) defineProperty(result, n, createPropertyDescriptor(0, value));
+    else result[n] = value;
+  }
+  return result;
+};
 
 });
 
 // MODULE: ./node_modules/core-js/internals/array-sort.js
 var array_sort_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var arraySlice = (array_slice_namespaceFn());
+var arraySlice = (array_slice_simple_namespaceFn());
 
 var floor = Math.floor;
 
-var sort = function (array, comparefn) {
-  var length = array.length;
-
+// Keep increments out of subscripting to avoid a Safari 5.1 DFG JIT bug.
+var sortRange = function (array, comparefn, buffer, start, end) {
+  var length = end - start;
+  var i, j, element, middle;
   if (length < 8) {
     // insertion sort
-    var i = 1;
-    var element, j;
-
-    while (i < length) {
-      j = i;
+    for (i = start + 1; i < end; i++) {
       element = array[i];
-      while (j && comparefn(array[j - 1], element) > 0) {
-        array[j] = array[--j];
+      j = i;
+      while (j > start && comparefn(array[j - 1], element) > 0) {
+        array[j] = array[j - 1];
+        j--;
       }
-      if (j !== i++) array[j] = element;
+      if (j !== i) array[j] = element;
     }
   } else {
     // merge sort
-    var middle = floor(length / 2);
-    var left = sort(arraySlice(array, 0, middle), comparefn);
-    var right = sort(arraySlice(array, middle), comparefn);
-    var llength = left.length;
-    var rlength = right.length;
-    var lindex = 0;
-    var rindex = 0;
+    length = floor(length / 2);
+    middle = start + length;
+    sortRange(array, comparefn, buffer, start, middle);
+    sortRange(array, comparefn, buffer, middle, end);
 
-    while (lindex < llength || rindex < rlength) {
-      array[lindex + rindex] = (lindex < llength && rindex < rlength)
-        ? comparefn(left[lindex], right[rindex]) <= 0 ? left[lindex++] : right[rindex++]
-        : lindex < llength ? left[lindex++] : right[rindex++];
+    // Only the left half needs a copy. Once it is exhausted the rest is already in place.
+    for (i = 0; i < length; i++) buffer[i] = array[start + i];
+    i = 0;
+    j = middle;
+    while (i < length) {
+      if (j === end || comparefn(buffer[i], array[j]) <= 0) {
+        array[start] = buffer[i];
+        i++;
+      } else {
+        array[start] = array[j];
+        j++;
+      }
+      start++;
     }
   }
-
-  return array;
 };
 
-module.exports = sort;
+// Both the private list and the reusable buffer must have own elements before the first comparison.
+module.exports = function (array, comparefn) {
+  var length = array.length;
+  var buffer = length < 8 ? undefined : arraySlice(array, 0, floor(length / 2));
+  sortRange(array, comparefn, buffer, 0, length);
+  return array;
+};
 
 });
 
@@ -441,6 +496,7 @@ module.exports = function (iterator, fn, value, ENTRIES) {
 // MODULE: ./node_modules/core-js/internals/check-correctness-of-iteration.js
 var check_correctness_of_iteration_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
+var defineProperty = (object_define_property_namespaceFn().f);
 var wellKnownSymbol = (well_known_symbol_namespaceFn());
 
 var ITERATOR = wellKnownSymbol('iterator');
@@ -469,19 +525,47 @@ module.exports = function (exec, SKIP_CLOSING) {
     if (!SKIP_CLOSING && !SAFE_CLOSING) return false;
   } catch (error) { return false; } // workaround of old WebKit + `eval` bug
   var ITERATION_SUPPORT = false;
+  var NEXT_REREAD = false;
+  var STEP_ERRORS_CLOSING = false;
+  var object = {};
+  // V8 ~ Chrome < 65, Firefox < 60, Safari < 11 and ChakraCore read `next` on each step instead of once.
+  // It also covers ChakraCore and Firefox < 45 calling `@@iterator` of a primitive with its wrapper object:
+  // a direct check of that needs a temporary method on a built-in prototype, which deoptimizes the prototype
   try {
-    var object = {};
-    // eslint-disable-next-line unicorn/no-immediate-mutation -- ES3 syntax limitation
+    object[ITERATOR] = function () {
+      var iterator = {
+        next: function () {
+          var done = ITERATION_SUPPORT;
+          ITERATION_SUPPORT = true;
+          iterator.next = function () {
+            NEXT_REREAD = true;
+            return { done: true };
+          };
+          return { done: done, value: [{}, {}] };
+        }
+      };
+      return iterator;
+    };
+    exec(object);
+  } catch (error) { /* empty */ }
+  // V8 ~ Chrome 51-53 and Rhino, and for some consumers modern V8 and Hermes,
+  // incorrectly close the iterator on errors from IteratorStepValue
+  // https://github.com/mozilla/rhino/issues/2627
+  if (ITERATION_SUPPORT) try {
     object[ITERATOR] = function () {
       return {
         next: function () {
-          return { done: ITERATION_SUPPORT = true };
+          // eslint-disable-next-line no-throw-literal -- required for testing
+          return defineProperty({}, 'value', { get: function () { throw 1; } });
+        },
+        'return': function () {
+          STEP_ERRORS_CLOSING = true;
         }
       };
     };
     exec(object);
   } catch (error) { /* empty */ }
-  return ITERATION_SUPPORT;
+  return ITERATION_SUPPORT && !NEXT_REREAD && !STEP_ERRORS_CLOSING;
 };
 
 });
@@ -563,7 +647,7 @@ var correct_prototype_getter_namespaceFn = /*#__PURE__*/__webpack_require__.cw(f
 var fails = (fails_namespaceFn());
 
 module.exports = !fails(function () {
-  function F() { /* empty */ }
+  var F = function () { /* empty */ };
   F.prototype.constructor = null;
   // eslint-disable-next-line es/no-object-getprototypeof -- required for testing
   return Object.getPrototypeOf(new F()) !== F.prototype;
@@ -638,8 +722,11 @@ module.exports = function (O, key, value, options) {
     else defineGlobalProperty(key, value);
   } else {
     try {
-      if (!options.unsafe) delete O[key];
-      else if (O[key]) simple = true;
+      if (options.unsafe) {
+        if (O[key]) simple = true;
+      // In IE8- assigning to an existing built-in preserves its non-enumerability.
+      // In V8 `delete` switches built-ins to the slow dictionary mode.
+      } else if (simple) delete O[key];
     } catch (error) { /* empty */ }
     if (simple) O[key] = value;
     else definePropertyModule.f(O, key, {
@@ -763,11 +850,13 @@ var environment_v8_version_namespaceFn = /*#__PURE__*/__webpack_require__.cw(fun
 
 var globalThis = (global_this_namespaceFn());
 var userAgent = (environment_user_agent_namespaceFn());
+var ENVIRONMENT = (environment_namespaceFn());
 
 var process = globalThis.process;
 var Deno = globalThis.Deno;
 var versions = process && process.versions || Deno && Deno.version;
-var v8 = versions && versions.v8;
+// Bun is based on JavaScriptCore, but reports a V8 version for compatibility with NodeJS
+var v8 = versions && ENVIRONMENT !== 'BUN' && versions.v8;
 var match, version;
 
 if (v8) {
@@ -779,7 +868,7 @@ if (v8) {
 
 // BrowserFS NodeJS `process` polyfill incorrectly set `.v8` to `0.0`
 // so check `userAgent` even if `.v8` exists, but 0
-if (!version && userAgent) {
+if (!version && userAgent && !/Ladybird\//.test(userAgent)) {
   match = userAgent.match(/Edge\/(\d+)/);
   if (!match || match[1] >= 74) {
     match = userAgent.match(/Chrome\/(\d+)/);
@@ -796,9 +885,36 @@ var environment_webkit_version_namespaceFn = /*#__PURE__*/__webpack_require__.cw
 
 var userAgent = (environment_user_agent_namespaceFn());
 
-var webkit = userAgent.match(/AppleWebKit\/(\d+)\./);
+var webkit = !/Ladybird\//.test(userAgent) && userAgent.match(/AppleWebKit\/(\d+)\./);
 
 module.exports = !!webkit && +webkit[1];
+
+});
+
+// MODULE: ./node_modules/core-js/internals/environment.js
+var environment_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+/* global Bun, Deno -- detection */
+var globalThis = (global_this_namespaceFn());
+var userAgent = (environment_user_agent_namespaceFn());
+var classof = (classof_raw_namespaceFn());
+
+var userAgentStartsWith = function (string) {
+  return userAgent.slice(0, string.length) === string;
+};
+
+module.exports = (function () {
+  if (userAgentStartsWith('Bun/')) return 'BUN';
+  if (userAgentStartsWith('Cloudflare-Workers')) return 'CLOUDFLARE';
+  if (userAgentStartsWith('Deno/')) return 'DENO';
+  if (userAgentStartsWith('Node.js/')) return 'NODE';
+  if (globalThis.Bun && typeof Bun.version == 'string') return 'BUN';
+  if (globalThis.Deno && typeof Deno.version == 'object') return 'DENO';
+  if (classof(globalThis.process) === 'process') return 'NODE';
+  if (globalThis.window && globalThis.document) return 'BROWSER';
+  if ('ScriptApp' in globalThis && 'Utilities' in globalThis) return 'GAS';
+  return 'REST';
+})();
 
 });
 
@@ -808,18 +924,34 @@ var error_stack_clear_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function
 var uncurryThis = (function_uncurry_this_namespaceFn());
 
 var $Error = Error;
+var indexOf = uncurryThis(''.indexOf);
 var replace = uncurryThis(''.replace);
+var stringSlice = uncurryThis(''.slice);
 
 var TEST = (function (arg) { return String(new $Error(arg).stack); })('zxcasd');
 // eslint-disable-next-line redos/no-vulnerable -- safe
 var V8_OR_CHAKRA_STACK_ENTRY = /\n\s*at [^:]*:[^\n]*/;
 var IS_V8_OR_CHAKRA_STACK = V8_OR_CHAKRA_STACK_ENTRY.test(TEST);
+// Rhino has similar stack frames but no header.
+var HAS_STACK_HEADER = indexOf(TEST, 'zxcasd') !== -1;
 
-module.exports = function (stack, dropEntries) {
+module.exports = function (stack, dropEntries, header) {
   if (IS_V8_OR_CHAKRA_STACK && typeof stack == 'string' && !$Error.prepareStackTrace) {
-    while (dropEntries--) stack = replace(stack, V8_OR_CHAKRA_STACK_ENTRY, '');
+    // Lines in the exception name or message can look like stack frames.
+    var index = -1;
+    var start = 0;
+    if (header && HAS_STACK_HEADER) while ((index = indexOf(header, '\n', index + 1)) !== -1) {
+      start = indexOf(stack, '\n', start) + 1;
+      if (!start) return stack;
+    }
+    var frames = start ? stringSlice(stack, start) : stack;
+    while (dropEntries--) frames = replace(frames, V8_OR_CHAKRA_STACK_ENTRY, '');
+    return start ? stringSlice(stack, 0, start) + frames : frames;
   } return stack;
 };
+
+// Without captureStackTrace the cause wrapper formats the stack before DOMException can set the name.
+module.exports.UnwrappedError = $Error.captureStackTrace ? undefined : $Error;
 
 });
 
@@ -834,10 +966,10 @@ var ERROR_STACK_INSTALLABLE = (error_stack_installable_namespaceFn());
 // eslint-disable-next-line es/no-nonstandard-error-properties -- safe
 var captureStackTrace = Error.captureStackTrace;
 
-module.exports = function (error, C, stack, dropEntries) {
+module.exports = function (error, C, dropEntries) {
   if (ERROR_STACK_INSTALLABLE) {
     if (captureStackTrace) captureStackTrace(error, C);
-    else createNonEnumerableProperty(error, 'stack', clearErrorStack(stack, dropEntries));
+    else createNonEnumerableProperty(error, 'stack', clearErrorStack(error.stack, dropEntries));
   }
 };
 
@@ -903,21 +1035,26 @@ var defineBuiltIn = (define_built_in_namespaceFn());
 var defineGlobalProperty = (define_global_property_namespaceFn());
 var copyConstructorProperties = (copy_constructor_properties_namespaceFn());
 var isForced = (is_forced_namespaceFn());
+var isObject = (is_object_namespaceFn());
 
 /*
-  options.target         - name of the target object
-  options.global         - target is the global object
-  options.stat           - export as static methods of target
-  options.proto          - export as prototype methods of target
-  options.real           - real prototype method for the `pure` version
-  options.forced         - export even if the native feature is available
-  options.bind           - bind methods to the target, required for the `pure` version
-  options.wrap           - wrap constructors to preventing global pollution, required for the `pure` version
-  options.unsafe         - use the simple assignment of property instead of delete + defineProperty
-  options.sham           - add a flag to not completely full polyfills
-  options.enumerable     - export as enumerable property
-  options.dontCallGetSet - prevent calling a getter on target
-  options.name           - the .name of the function if it does not match the key
+  options.target          - name of the target object
+  options.global          - target is the global object
+  options.stat            - export as static methods of target
+  options.proto           - export as prototype methods of target
+  options.real            - real prototype method for the `pure` version
+  options.forced          - export even if the native feature is available
+  options.bind            - bind methods to the target, required for the `pure` version
+  options.wrap            - wrap constructors to preventing global pollution, required for the `pure` version
+  options.constructor     - the export is a constructor with a non-writable .prototype, otherwise .prototype is set to undefined
+  options.unsafe          - use the simple assignment of property instead of defineProperty
+  options.sham            - add a flag to not completely full polyfills
+  options.enumerable      - export as enumerable property
+  options.nonConfigurable - export as non-configurable property
+  options.nonWritable     - export as non-writable property
+  options.dontCallGetSet  - prevent calling a getter on target
+  options.name            - the .name of the function if it does not match the key
+  options.arity           - the .length of the function if it does not match its parameters
 */
 module.exports = function (options, source) {
   var TARGET = options.target;
@@ -941,7 +1078,7 @@ module.exports = function (options, source) {
     // contained in target
     if (!FORCED && targetProperty !== undefined) {
       if (typeof sourceProperty == typeof targetProperty) continue;
-      copyConstructorProperties(sourceProperty, targetProperty);
+      if (isObject(sourceProperty) && isObject(targetProperty)) copyConstructorProperties(sourceProperty, targetProperty);
     }
     // add a flag to not completely full polyfills
     if (options.sham || (targetProperty && targetProperty.sham)) {
@@ -1089,7 +1226,7 @@ var NATIVE_BIND = (function_bind_native_namespaceFn());
 var FunctionPrototype = Function.prototype;
 var call = FunctionPrototype.call;
 // eslint-disable-next-line es/no-function-prototype-bind -- safe
-var uncurryThisWithBind = NATIVE_BIND && FunctionPrototype.bind.bind(call, call);
+var uncurryThisWithBind = NATIVE_BIND && FunctionPrototype.bind.bind(call);
 
 module.exports = NATIVE_BIND ? uncurryThisWithBind : function (fn) {
   return function () {
@@ -1121,7 +1258,7 @@ var get_iterator_internal_namespaceFn = /*#__PURE__*/__webpack_require__.cw(func
 var call = (function_call_namespaceFn());
 var isCallable = (is_callable_namespaceFn());
 var anObject = (an_object_namespaceFn());
-var tryToString = (try_to_string_namespaceFn());
+var tryToString = (try_to_string_namespaceFn(1));
 var getIteratorMethod = (get_iterator_method_internal_namespaceFn());
 
 var $TypeError = TypeError;
@@ -1138,17 +1275,22 @@ module.exports = function (argument, usingIterator) {
 var get_iterator_method_internal_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var classof = (classof_raw_namespaceFn());
-var isNullOrUndefined = (is_null_or_undefined_namespaceFn());
+var isNullOrUndefined = (is_null_or_undefined_namespaceFn(1));
 var getMethod = (get_method_namespaceFn());
 var wellKnownSymbol = (well_known_symbol_namespaceFn());
+var USE_SYMBOL_AS_UID = (use_symbol_as_uid_namespaceFn());
 
 var ITERATOR = wellKnownSymbol('iterator');
 var ArrayPrototype = Array.prototype;
 
 module.exports = function (it) {
-  if (!isNullOrUndefined(it)) return getMethod(it, ITERATOR)
-    || getMethod(it, '@@iterator')
-    || (classof(it) === 'Arguments' ? ArrayPrototype[ITERATOR] : undefined);
+  if (!isNullOrUndefined(it)) {
+    var method = getMethod(it, ITERATOR);
+    if (method !== undefined) return method;
+    // the string key replaces the symbol only in engines without native symbols
+    if (!USE_SYMBOL_AS_UID) method = getMethod(it, '@@iterator');
+    return method !== undefined ? method : (classof(it) === 'Arguments' ? ArrayPrototype[ITERATOR] : undefined);
+  }
 };
 
 });
@@ -1157,7 +1299,7 @@ module.exports = function (it) {
 var get_method_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var aCallable = (a_callable_namespaceFn());
-var isNullOrUndefined = (is_null_or_undefined_namespaceFn());
+var isNullOrUndefined = (is_null_or_undefined_namespaceFn(1));
 
 // `GetMethod` abstract operation
 // https://tc39.es/ecma262/#sec-getmethod
@@ -1193,15 +1335,17 @@ module.exports =
 var has_own_property_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var uncurryThis = (function_uncurry_this_namespaceFn());
-var toObject = (to_object_namespaceFn());
+var requireObjectCoercible = (require_object_coercible_namespaceFn());
 
+// Rhino 1.7.15-1.9.3 `Object.hasOwn` rejects primitives.
+// Use `hasOwnProperty` to avoid feature detection in this widely used helper.
 var hasOwnProperty = uncurryThis({}.hasOwnProperty);
 
 // `HasOwnProperty` abstract operation
 // https://tc39.es/ecma262/#sec-hasownproperty
-// eslint-disable-next-line es/no-object-hasown -- safe
-module.exports = Object.hasOwn || function hasOwn(it, key) {
-  return hasOwnProperty(toObject(it), key);
+module.exports = function hasOwn(it, key) {
+  // `hasOwnProperty` boxes primitives but can convert the key before checking `this`.
+  return hasOwnProperty(requireObjectCoercible(it), key);
 };
 
 });
@@ -1209,7 +1353,8 @@ module.exports = Object.hasOwn || function hasOwn(it, key) {
 // MODULE: ./node_modules/core-js/internals/hidden-keys.js
 var hidden_keys_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-module.exports = {};
+// TODO: Remove the fallback in `core-js@4`
+module.exports = Object.create ? Object.create(null) : {};
 
 });
 
@@ -1400,7 +1545,7 @@ module.exports = {
 var is_array_iterator_method_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var wellKnownSymbol = (well_known_symbol_namespaceFn());
-var Iterators = (iterators_namespaceFn());
+var Iterators = (iterators_namespaceFn(1));
 
 var ITERATOR = wellKnownSymbol('iterator');
 var ArrayPrototype = Array.prototype;
@@ -1454,6 +1599,7 @@ var getBuiltIn = (get_built_in_namespaceFn());
 var inspectSource = (inspect_source_namespaceFn());
 
 var noop = function () { /* empty */ };
+var constructTarget = noop;
 var construct = getBuiltIn('Reflect', 'construct');
 var constructorRegExp = /^\s*(?:class|function)\b/;
 var exec = uncurryThis(constructorRegExp.exec);
@@ -1462,7 +1608,7 @@ var INCORRECT_TO_STRING = !constructorRegExp.test(noop);
 var isConstructorModern = function isConstructor(argument) {
   if (!isCallable(argument)) return false;
   try {
-    construct(noop, [], argument);
+    construct(constructTarget, [], argument);
     return true;
   } catch (error) {
     return false;
@@ -1492,6 +1638,9 @@ isConstructorLegacy.sham = true;
 // https://tc39.es/ecma262/#sec-isconstructor
 module.exports = !construct || fails(function () {
   var called;
+  var Proxy = getBuiltIn('Proxy');
+  // a construct trap avoids reading the new target's .prototype
+  if (Proxy) constructTarget = new Proxy(noop, { construct: function () { return {}; } });
   return isConstructorModern(isConstructorModern.call)
     || !isConstructorModern(Object)
     || !isConstructorModern(function () { called = true; })
@@ -1538,9 +1687,13 @@ var is_object_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module)
 
 var isCallable = (is_callable_namespaceFn());
 
-module.exports = function (it) {
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function isObject(it) {
+  '@babel/helpers - typeof';
   return typeof it == 'object' ? it !== null : isCallable(it);
-};
+}
+
+module.exports = isObject;
 
 });
 
@@ -1566,17 +1719,39 @@ module.exports = false;
 var is_symbol_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 var getBuiltIn = (get_built_in_namespaceFn());
-var isCallable = (is_callable_namespaceFn());
+var hasOwn = (has_own_property_namespaceFn());
+var isObject = (is_object_namespaceFn());
 var isPrototypeOf = (object_is_prototype_of_namespaceFn());
+var shared = (shared_store_namespaceFn());
+var NATIVE_SYMBOL = (symbol_constructor_detection_namespaceFn());
 var USE_SYMBOL_AS_UID = (use_symbol_as_uid_namespaceFn());
 
-var $Object = Object;
-
-module.exports = USE_SYMBOL_AS_UID ? function (it) {
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function isNativeSymbol(it) {
+  '@babel/helpers - typeof';
   return typeof it == 'symbol';
-} : function (it) {
-  var $Symbol = getBuiltIn('Symbol');
-  return isCallable($Symbol) && isPrototypeOf($Symbol.prototype, $Object(it));
+}
+
+module.exports = USE_SYMBOL_AS_UID ? isNativeSymbol : function (it) {
+  // Standalone well-known symbol entries can expose their string keys before Symbol is installed.
+  if (typeof it === 'string') {
+    var wks = shared.wks;
+    for (var name in wks) {
+      if (hasOwn(wks, name) && wks[name] === it) return true;
+    }
+    return false;
+  }
+  if (!isObject(it)) return false;
+  if (shared.symbols) {
+    // Requiring internal-state here would introduce a cycle through to-property-key.
+    var state = shared.state && shared.state.get(it);
+    var key = shared.keys && shared.keys.state;
+    if (!state && key && hasOwn(it, key)) state = it[key];
+    return !!state && state.type === 'Symbol' && state.facade === it;
+  }
+  // An external Symbol shim can have its own objects and no core-js registry.
+  var $Symbol = NATIVE_SYMBOL && getBuiltIn('Symbol');
+  return !!$Symbol && isPrototypeOf($Symbol.prototype, it);
 };
 
 });
@@ -1593,7 +1768,7 @@ module.exports = function (iterator, kind, value) {
   anObject(iterator);
   try {
     innerResult = getMethod(iterator, 'return');
-    if (!innerResult) {
+    if (innerResult === undefined) {
       if (kind === 'throw') throw value;
       return value;
     }
@@ -1616,14 +1791,17 @@ var iterator_create_constructor_namespaceFn = /*#__PURE__*/__webpack_require__.c
 var IteratorPrototype = (iterators_core_namespaceFn().IteratorPrototype);
 var create = (object_create_namespaceFn());
 var createPropertyDescriptor = (create_property_descriptor_namespaceFn());
+var makeBuiltIn = (make_built_in_namespaceFn());
 var setToStringTag = (set_to_string_tag_namespaceFn());
-var Iterators = (iterators_namespaceFn());
+var Iterators = (iterators_namespaceFn(1));
 
 var returnThis = function () { return this; };
 
-module.exports = function (IteratorConstructor, NAME, next, ENUMERABLE_NEXT) {
-  var TO_STRING_TAG = NAME + ' Iterator';
-  IteratorConstructor.prototype = create(IteratorPrototype, { next: createPropertyDescriptor(+!ENUMERABLE_NEXT, next) });
+module.exports = function (IteratorConstructor, NAME, next, ENUMERABLE_NEXT, TO_STRING_TAG) {
+  TO_STRING_TAG = TO_STRING_TAG || NAME + ' Iterator';
+  IteratorConstructor.prototype = create(IteratorPrototype, {
+    next: createPropertyDescriptor(+!ENUMERABLE_NEXT, makeBuiltIn(next, 'next'))
+  });
   setToStringTag(IteratorConstructor, TO_STRING_TAG, false, true);
   Iterators[TO_STRING_TAG] = returnThis;
   return IteratorConstructor;
@@ -1643,10 +1821,10 @@ var createIteratorConstructor = (iterator_create_constructor_namespaceFn());
 var getPrototypeOf = (object_get_prototype_of_namespaceFn());
 var setPrototypeOf = (object_set_prototype_of_namespaceFn());
 var setToStringTag = (set_to_string_tag_namespaceFn());
-var createNonEnumerableProperty = (create_non_enumerable_property_namespaceFn());
+var defineProperty = (object_define_property_namespaceFn().f);
 var defineBuiltIn = (define_built_in_namespaceFn());
 var wellKnownSymbol = (well_known_symbol_namespaceFn());
-var Iterators = (iterators_namespaceFn());
+var Iterators = (iterators_namespaceFn(1));
 var IteratorsCore = (iterators_core_namespaceFn());
 
 var PROPER_FUNCTION_NAME = FunctionName.PROPER;
@@ -1706,8 +1884,11 @@ module.exports = function (Iterable, NAME, IteratorConstructor, next, DEFAULT, I
   // fix Array.prototype.{ values, @@iterator }.name in V8 / FF
   if (PROPER_FUNCTION_NAME && DEFAULT === VALUES && nativeIterator && nativeIterator.name !== VALUES) {
     if (!IS_PURE && CONFIGURABLE_FUNCTION_NAME) {
-      createNonEnumerableProperty(IterablePrototype, 'name', VALUES);
-    } else {
+      try {
+        defineProperty(nativeIterator, 'name', { value: VALUES });
+      } catch (error) { /* empty */ }
+    }
+    if (IS_PURE || nativeIterator.name !== VALUES) {
       INCORRECT_VALUES_NAME = true;
       defaultIterator = function values() { return call(nativeIterator, this); };
     }
@@ -1738,6 +1919,27 @@ module.exports = function (Iterable, NAME, IteratorConstructor, next, DEFAULT, I
 
 });
 
+// MODULE: ./node_modules/core-js/internals/iterator-result-webkit-bug.js
+var iterator_result_webkit_bug_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var fails = (fails_namespaceFn());
+var getOwnPropertyDescriptor = (object_get_own_property_descriptor_namespaceFn().f);
+var WEBKIT_VERSION = (environment_webkit_version_namespaceFn());
+
+// Safari 14 / iOS 14 JSC can accept primitive iterator results after warming up.
+// Both Array.from and %TypedArray%.from use the affected for-of implementation.
+// Exclude Blink's frozen AppleWebKit/537.36 UA, then detect the older JSC
+// generation by its shared throwing caller / arguments accessor.
+// Safari 15+ and Bun have separate accessors. Read descriptors without invoking them.
+module.exports = WEBKIT_VERSION > 537 && !fails(function () {
+  var prototype = Function.prototype;
+  var caller = getOwnPropertyDescriptor(prototype, 'caller');
+  var args = getOwnPropertyDescriptor(prototype, 'arguments');
+  return !caller || !args || typeof caller.get != 'function' || caller.get !== args.get;
+});
+
+});
+
 // MODULE: ./node_modules/core-js/internals/iterators-core.js
 var iterators_core_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
@@ -1754,7 +1956,7 @@ var ITERATOR = wellKnownSymbol('iterator');
 var BUGGY_SAFARI_ITERATORS = false;
 
 // `%IteratorPrototype%` object
-// https://tc39.es/ecma262/#sec-%iteratorprototype%-object
+// https://tc39.es/ecma262/#sec-%iterator.prototype%-object
 var IteratorPrototype, PrototypeOfArrayIteratorPrototype, arrayIterator;
 
 /* eslint-disable es/no-array-prototype-keys -- safe */
@@ -1778,7 +1980,7 @@ if (NEW_ITERATOR_PROTOTYPE) IteratorPrototype = {};
 else if (IS_PURE) IteratorPrototype = create(IteratorPrototype);
 
 // `%IteratorPrototype%[@@iterator]()` method
-// https://tc39.es/ecma262/#sec-%iteratorprototype%-@@iterator
+// https://tc39.es/ecma262/#sec-iterator.prototype-%symbol.iterator%
 if (!isCallable(IteratorPrototype[ITERATOR])) {
   defineBuiltIn(IteratorPrototype, ITERATOR, function () {
     return this;
@@ -1940,18 +2142,16 @@ var NullProtoObjectViaIFrame = function () {
 // Check for document.domain and active x support
 // No need to use active x approach when document.domain is not set
 // see https://github.com/es-shims/es5-shim/issues/150
-// variation of https://github.com/kitcambridge/es5-shim/commit/4f738ac066346
+// variation of https://github.com/es-shims/es5-shim/commit/4f738ac066346
 // avoid IE GC bug
 var activeXDocument;
 var NullProtoObject = function () {
   try {
     activeXDocument = new ActiveXObject('htmlfile');
   } catch (error) { /* ignore */ }
-  NullProtoObject = typeof document != 'undefined'
-    ? document.domain && activeXDocument
-      ? NullProtoObjectViaActiveX(activeXDocument) // old IE
-      : NullProtoObjectViaIFrame()
-    : NullProtoObjectViaActiveX(activeXDocument); // WSH
+  NullProtoObject = typeof document == 'undefined' || document.domain && activeXDocument
+    ? NullProtoObjectViaActiveX(activeXDocument) // old IE, WSH
+    : NullProtoObjectViaIFrame();
   var length = enumBugKeys.length;
   while (length--) delete NullProtoObject[PROTOTYPE][enumBugKeys[length]];
   return NullProtoObject();
@@ -2082,15 +2282,36 @@ exports.f = DESCRIPTORS ? $getOwnPropertyDescriptor : function getOwnPropertyDes
 // MODULE: ./node_modules/core-js/internals/object-get-own-property-names.js
 var object_get_own_property_names_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(__unused_webpack_module, exports) {
 
+var fails = (fails_namespaceFn());
+var getBuiltIn = (get_built_in_namespaceFn());
+var toIndexedObject = (to_indexed_object_namespaceFn());
 var internalObjectKeys = (object_keys_internal_namespaceFn());
 var enumBugKeys = (enum_bug_keys_namespaceFn());
 
+// eslint-disable-next-line es/no-object-getownpropertynames -- safe
+var nativeGetOwnPropertyNames = Object.getOwnPropertyNames;
+var ownKeys = getBuiltIn('Reflect', 'ownKeys');
+var Proxy = getBuiltIn('Proxy');
+var iterator = Proxy && getBuiltIn('Symbol', 'iterator');
 var hiddenKeys = enumBugKeys.concat('length', 'prototype');
+
+// Rhino throws if a proxy's ownKeys trap reports a symbol.
+var PROXY_SYMBOL_BUG = ownKeys && typeof iterator == 'symbol' && !fails(function () {
+  var proxy = new Proxy({}, { ownKeys: function () { return [iterator]; } });
+  return !fails(function () { return nativeGetOwnPropertyNames(proxy).length; }) || ownKeys(proxy)[0] !== iterator;
+});
 
 // `Object.getOwnPropertyNames` method
 // https://tc39.es/ecma262/#sec-object.getownpropertynames
-// eslint-disable-next-line es/no-object-getownpropertynames -- safe
-exports.f = Object.getOwnPropertyNames || function getOwnPropertyNames(O) {
+exports.f = PROXY_SYMBOL_BUG ? function getOwnPropertyNames(O) {
+  var keys = ownKeys(toIndexedObject(O));
+  var length = 0;
+  for (var i = 0; i < keys.length; i++) {
+    if (typeof keys[i] == 'string') keys[length++] = keys[i];
+  }
+  keys.length = length;
+  return keys;
+} : nativeGetOwnPropertyNames || function getOwnPropertyNames(O) {
   return internalObjectKeys(O, hiddenKeys);
 };
 
@@ -2166,13 +2387,16 @@ module.exports = function (object, names) {
 // MODULE: ./node_modules/core-js/internals/object-keys.js
 var object_keys_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
+var DESCRIPTORS = (descriptors_namespaceFn());
 var internalObjectKeys = (object_keys_internal_namespaceFn());
 var enumBugKeys = (enum_bug_keys_namespaceFn());
 
 // `Object.keys` method
 // https://tc39.es/ecma262/#sec-object.keys
+// Without descriptors, hidden metadata keys are enumerable, so do not reuse a pre-existing
+// `Object.keys` (for example from another `core-js` copy or a third-party shim) that cannot hide ours.
 // eslint-disable-next-line es/no-object-keys -- safe
-module.exports = Object.keys || function keys(O) {
+module.exports = (DESCRIPTORS && Object.keys) || function keys(O) {
   return internalObjectKeys(O, enumBugKeys);
 };
 
@@ -2255,20 +2479,60 @@ module.exports = function (input, pref) {
 // MODULE: ./node_modules/core-js/internals/own-keys.js
 var own_keys_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var getBuiltIn = (get_built_in_namespaceFn());
+var globalThis = (global_this_namespaceFn());
 var uncurryThis = (function_uncurry_this_namespaceFn());
+var V8_NAMES_ORDER_BUG = (v8_names_order_bug_namespaceFn());
 var getOwnPropertyNamesModule = (object_get_own_property_names_namespaceFn());
-var getOwnPropertySymbolsModule = (object_get_own_property_symbols_namespaceFn());
+var getOwnPropertySymbolsModule = (object_get_own_property_symbols_namespaceFn(1));
 var anObject = (an_object_namespaceFn());
 
-var concat = uncurryThis([].concat);
+var result = globalThis.Reflect && globalThis.Reflect.ownKeys;
 
-// all object keys, includes non-enumerable and symbols
-module.exports = getBuiltIn('Reflect', 'ownKeys') || function ownKeys(it) {
-  var keys = getOwnPropertyNamesModule.f(anObject(it));
-  var getOwnPropertySymbols = getOwnPropertySymbolsModule.f;
-  return getOwnPropertySymbols ? concat(keys, getOwnPropertySymbols(it)) : keys;
-};
+if (!result) {
+  var $String = String;
+  var concat = uncurryThis([].concat);
+  // eslint-disable-next-line es/no-object-keys -- safe
+  var nativeObjectKeys = Object.keys;
+  // eslint-disable-next-line es/no-object-create -- safe
+  var nativeObjectCreate = Object.create;
+
+  // True when `names` already matches `Object.keys` order (or has <= 1 non-index key) without migrating `it`.
+  var hasOrderedNames = function (it, names) {
+    var length = names.length;
+    if (length < 2) return true;
+    var key = names[length - 2];
+    var number = key >>> 0;
+    if ($String(number) === key && number !== 0xFFFFFFFF) return true;
+    var keys = nativeObjectKeys(it);
+    if (keys.length !== length) return false;
+    for (var index = 0; index < length; index++) {
+      if (names[index] !== keys[index]) return false;
+    }
+    return true;
+  };
+
+  // all object keys, includes non-enumerable and symbols
+  result = function ownKeys(it) {
+    anObject(it);
+    var names = getOwnPropertyNamesModule.f(it);
+    var getOwnPropertySymbols = getOwnPropertySymbolsModule.f;
+    var symbols = getOwnPropertySymbols ? getOwnPropertySymbols(it) : null;
+    if (V8_NAMES_ORDER_BUG && it !== globalThis) {
+      var namesOrdered = hasOrderedNames(it, names);
+      var symbolsUnordered = symbols && symbols.length > 1;
+      if (!namesOrdered || symbolsUnordered) {
+        // Using `it` as a prototype triggers V8 `MigrateSlowToFast`, restoring exact creation order
+        // for strings, non-enumerables, and symbols up to V8's fast-property limit (~1022 properties).
+        nativeObjectCreate(it);
+        if (!namesOrdered) names = getOwnPropertyNamesModule.f(it);
+        if (symbolsUnordered) symbols = getOwnPropertySymbols(it);
+      }
+    }
+    return symbols && symbols.length ? concat(names, symbols) : names;
+  };
+}
+
+module.exports = result;
 
 });
 
@@ -2287,22 +2551,81 @@ module.exports = function (Target, Source, key) {
 
 });
 
+// MODULE: ./node_modules/core-js/internals/regexp-exec-abstract.js
+var regexp_exec_abstract_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var call = (function_call_namespaceFn());
+var uncurryThis = (function_uncurry_this_namespaceFn());
+var anObject = (an_object_namespaceFn());
+var isCallable = (is_callable_namespaceFn());
+var hasOwn = (has_own_property_namespaceFn());
+var classof = (classof_raw_namespaceFn());
+var getOwnPropertyDescriptor = (object_get_own_property_descriptor_namespaceFn().f);
+var getInternalState = (internal_state_namespaceFn().get);
+var regexpExec = (regexp_exec_namespaceFn());
+
+var $TypeError = TypeError;
+var RegExpPrototype = RegExp.prototype;
+var IS_PATCHED = !!getInternalState(regexpExec).patchedRegExpExec;
+var indexOf = uncurryThis(''.indexOf);
+
+var isSharedLegacyExec = function (exec, state) {
+  if (!IS_PATCHED || !isCallable(exec)) return false;
+  state = state || getInternalState(exec);
+  return !state.patchedRegExpExec &&
+    typeof state.source == 'string' &&
+    indexOf(state.source, 'function exec(') !== -1 &&
+    (getOwnPropertyDescriptor(RegExpPrototype, 'exec') || {}).value === exec;
+};
+
+// `RegExpExec` abstract operation
+// https://tc39.es/ecma262/#sec-regexpexec
+// when `stopOnGlobalNull` is truthy, returns `false` if our built-in `exec` exhausted a non-sticky search
+var regExpExec = module.exports = function (R, S, stopOnGlobalNull) {
+  var exec = R.exec;
+  if (!isCallable(exec)) {
+    if (classof(R) !== 'RegExp') throw new $TypeError('RegExp#exec called on incompatible receiver');
+    exec = regexpExec;
+  } else if (exec !== regexpExec && isSharedLegacyExec(exec) && !hasOwn(R, 'exec')) {
+    // if an older core-js copy (>= 3.7.0, or without WeakMap) replaced `RegExp.prototype.exec`, run ours instead
+    exec = regexpExec;
+  }
+  var internal = stopOnGlobalNull && getInternalState(exec).patchedRegExpExec;
+  if (isCallable(internal)) return internal(R, S);
+  var result = call(exec, R, S);
+  if (result !== null) anObject(result);
+  return result;
+};
+
+regExpExec.isSharedLegacyExec = isSharedLegacyExec;
+
+});
+
 // MODULE: ./node_modules/core-js/internals/regexp-exec.js
 var regexp_exec_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
 /* eslint-disable regexp/no-empty-capturing-group, regexp/no-empty-group, regexp/no-lazy-ends -- testing */
 /* eslint-disable regexp/no-useless-quantifier -- testing */
+var globalThis = (global_this_namespaceFn());
 var call = (function_call_namespaceFn());
 var uncurryThis = (function_uncurry_this_namespaceFn());
+var classof = (classof_raw_namespaceFn());
+var fails = (fails_namespaceFn());
+var toLength = (to_length_namespaceFn());
 var toString = (to_string_namespaceFn());
 var regexpFlags = (regexp_flags_namespaceFn());
+var getRegExpSource = (regexp_get_source_namespaceFn());
 var stickyHelpers = (regexp_sticky_helpers_namespaceFn());
 var shared = (shared_namespaceFn());
 var create = (object_create_namespaceFn());
-var getInternalState = (internal_state_namespaceFn().get);
+var createProperty = (create_property_namespaceFn());
+var getOwnPropertyDescriptorModule = (object_get_own_property_descriptor_namespaceFn());
+var InternalStateModule = (internal_state_namespaceFn());
 var UNSUPPORTED_DOT_ALL = (regexp_unsupported_dot_all_namespaceFn());
 var UNSUPPORTED_NCG = (regexp_unsupported_ncg_namespaceFn());
 
+var enforceInternalState = InternalStateModule.enforce;
+var getInternalState = InternalStateModule.get;
 var nativeReplace = shared('native-string-replace', String.prototype.replace);
 var nativeExec = RegExp.prototype.exec;
 var patchedExec = nativeExec;
@@ -2330,49 +2653,69 @@ var setGroups = function (re, groups) {
   var object = re.groups = create(null);
   for (var i = 0; i < groups.length; i++) {
     var group = groups[i];
-    object[group[0]] = re[group[1]];
+    var name = group[0];
+    // Assignment to `__proto__` loses the capture in Safari <= 5.1, Chrome < 28 and NodeJS 0.10.
+    // Chrome 25-27 also forbids redefining `__proto__`, so the capture is still lost there.
+    if (name !== '__proto__' || !getOwnPropertyDescriptorModule.f(object, name)) {
+      createProperty(object, name, re[group[1]]);
+    }
   }
 };
 
-if (PATCH) {
-  patchedExec = function exec(string) {
-    var re = this;
+var nativeExecState = getInternalState(nativeExec);
+
+// reuse an already-installed compatible core-js wrapper; upgrade an older core-js wrapper even if feature probes pass
+if ((PATCH || nativeExecState.source) && !nativeExecState.patchedRegExpExec) {
+  // V8 4.9-5.6 and Rhino 1.7.15-1.8.1 can skip ahead with `$`, Safari 10-11.0 with alternatives of different lengths.
+  var BROKEN_STICKY_POSITION = !UNSUPPORTED_Y && fails(function () {
+    var $RegExp = globalThis.RegExp;
+    return call(nativeExec, $RegExp('$', 'y'), 'ab') !== null ||
+      call(nativeExec, $RegExp('a|bc', 'y'), 'xa') !== null;
+  });
+
+  // Keep the original RegExp receiver check across copies of core-js.
+  shared('native-regexp-exec', nativeExec);
+  // returns `false` (instead of `null`) when an unanchored search exhausted the remainder of the string
+  var execInternal = function (re, string) {
     var state = getInternalState(re);
     var str = toString(string);
     var raw = state.raw;
-    var result, reCopy, lastIndex;
+    var result, reCopy, lastIndex, source, prev;
 
     if (raw) {
       raw.lastIndex = re.lastIndex;
-      result = call(patchedExec, raw, str);
-      re.lastIndex = raw.lastIndex;
+      result = execInternal(raw, str);
+      // only a global or sticky regexp writes `lastIndex`, so a frozen one without these flags keeps working
+      // the state covers UC Browser, where a working native `y` flag is not observable via `.sticky`
+      if (raw.global || raw.sticky || state.sticky) re.lastIndex = raw.lastIndex;
 
       if (result && state.groups) setGroups(result, state.groups);
 
       return result;
     }
 
-    var groups = state.groups;
     var sticky = UNSUPPORTED_Y && re.sticky;
     var flags = call(regexpFlags, re);
-    var source = re.source;
-    var charsAdded = 0;
     var strCopy = str;
 
+    if (sticky || NPCG_INCLUDED) source = getRegExpSource(re);
     if (sticky) {
+      if (re.lastIndex > str.length) {
+        re.lastIndex = 0;
+        return null;
+      }
       flags = replace(flags, 'y', '');
       if (indexOf(flags, 'g') === -1) {
         flags += 'g';
       }
 
       strCopy = stringSlice(str, re.lastIndex);
-      // Support anchored sticky behavior.
-      var prevChar = re.lastIndex > 0 && charAt(str, re.lastIndex - 1);
-      if (re.lastIndex > 0 &&
-        (!re.multiline || re.multiline && prevChar !== '\n' && prevChar !== '\r' && prevChar !== '\u2028' && prevChar !== '\u2029')) {
-        source = '(?: (?:' + source + '))';
-        strCopy = ' ' + strCopy;
-        charsAdded++;
+      // the previous character keeps the left context of the position for `^`, `\b` and `\B`
+      if (re.lastIndex > 0) {
+        prev = charAt(str, re.lastIndex - 1);
+        source = '[\\s\\S](?:' + source + ')';
+        // replace a leading surrogate so it does not pair with a trailing one at `lastIndex` under the `u` flag
+        strCopy = (prev >= '\uD800' && prev <= '\uDBFF' ? ' ' : prev) + strCopy;
       }
       // ^(? + rx + ) is needed, in combination with some str slicing, to
       // simulate the 'y' flag.
@@ -2382,14 +2725,27 @@ if (PATCH) {
     if (NPCG_INCLUDED) {
       reCopy = new RegExp('^' + source + '$(?!\\s)', flags);
     }
-    if (UPDATES_LAST_INDEX_WRONG) lastIndex = re.lastIndex;
+    var checkPosition = BROKEN_STICKY_POSITION && indexOf(flags, 'y') !== -1;
+    if (checkPosition) {
+      // Convert an object only once, before the native exec reads lastIndex.
+      var rawLastIndex = re.lastIndex;
+      lastIndex = toLength(rawLastIndex);
+      if (lastIndex !== rawLastIndex && classof(re) === 'RegExp') re.lastIndex = lastIndex;
+    } else if (UPDATES_LAST_INDEX_WRONG) lastIndex = re.lastIndex;
 
     var match = call(nativeExec, sticky ? reCopy : re, strCopy);
 
+    // Under `u`, a match can start before lastIndex if it points into a surrogate pair.
+    if (checkPosition && match && match.index > lastIndex) {
+      re.lastIndex = 0;
+      return null;
+    }
     if (sticky) {
+      // with the `m` flag, the leading `^` matches also at the start of later lines
+      if (match && match.index > 0) match = null;
       if (match) {
         match.input = str;
-        match[0] = stringSlice(match[0], charsAdded);
+        match[0] = stringSlice(match[0], prev ? 1 : 0);
         match.index = re.lastIndex;
         re.lastIndex += match[0].length;
       } else re.lastIndex = 0;
@@ -2406,10 +2762,16 @@ if (PATCH) {
       });
     }
 
-    if (match && groups) setGroups(match, groups);
+    if (match && state.groups) setGroups(match, state.groups);
 
-    return match;
+    return match || (UNSUPPORTED_Y && !sticky ? false : null);
   };
+  patchedExec = function exec(string) {
+    return execInternal(this, string) || null;
+  };
+  var execState = enforceInternalState(patchedExec);
+  execState.patchedRegExpExec = execInternal;
+  execState.skipsLastIndex = BROKEN_STICKY_POSITION;
 }
 
 module.exports = patchedExec;
@@ -2439,6 +2801,59 @@ module.exports = function () {
 
 });
 
+// MODULE: ./node_modules/core-js/internals/regexp-get-source.js
+var regexp_get_source_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var getInternalState = (internal_state_namespaceFn().get);
+var nativeSource = (regexp_native_source_namespaceFn());
+
+var RegExpPrototype = RegExp.prototype;
+
+// The native matcher only knows the translated pattern when named groups are emulated.
+module.exports = function (it) {
+  var rawSource = getInternalState(it).rawSource;
+  if (rawSource) return rawSource;
+  if (nativeSource && it !== RegExpPrototype) try {
+    return nativeSource(it);
+  } catch (error) { /* RegExp-like object */ }
+  return it.source;
+};
+
+});
+
+// MODULE: ./node_modules/core-js/internals/regexp-native-source.js
+var regexp_native_source_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var DESCRIPTORS = (descriptors_namespaceFn());
+var defineProperty = (object_define_property_namespaceFn().f);
+var fails = (fails_namespaceFn());
+var uncurryThis = (function_uncurry_this_namespaceFn());
+var uncurryThisAccessor = (function_uncurry_this_accessor_namespaceFn());
+
+var RegExpPrototype = RegExp.prototype;
+var getSource = uncurryThisAccessor(RegExpPrototype, 'source', 'get');
+var toSource;
+
+// Rhino accepts an own getter, and its native toSource still reads the current matcher after compile.
+if (!getSource && DESCRIPTORS && !fails(function () {
+  var re = /a/;
+  defineProperty(re, 'source', { configurable: true, get: function () { return 'b'; } });
+  // eslint-disable-next-line es/no-nonstandard-regexp-prototype-properties -- Rhino's native matcher
+  toSource = uncurryThis(RegExpPrototype.toSource);
+  return re.source !== 'b' || toSource(re) !== '/a/';
+})) {
+  var slice = uncurryThis(''.slice);
+  var lastIndexOf = uncurryThis(''.lastIndexOf);
+  getSource = function (re) {
+    var literal = toSource(re);
+    return slice(literal, 1, lastIndexOf(literal, '/'));
+  };
+}
+
+module.exports = getSource;
+
+});
+
 // MODULE: ./node_modules/core-js/internals/regexp-sticky-helpers.js
 var regexp_sticky_helpers_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
@@ -2464,7 +2879,11 @@ var BROKEN_CARET = UNSUPPORTED_Y || fails(function () {
   // https://bugzilla.mozilla.org/show_bug.cgi?id=773687
   var re = $RegExp('^r', 'gy');
   re.lastIndex = 2;
-  return re.exec('str') !== null;
+  if (re.exec('str') !== null) return true;
+  // older core-js sticky emulation matched empty patterns past the end of the string
+  re = $RegExp('(?:)', 'gy');
+  re.lastIndex = 2;
+  return re.exec('a') !== null;
 });
 
 module.exports = {
@@ -2511,14 +2930,15 @@ module.exports = fails(function () {
 // MODULE: ./node_modules/core-js/internals/require-object-coercible.js
 var require_object_coercible_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var isNullOrUndefined = (is_null_or_undefined_namespaceFn());
+var isNullOrUndefined = (is_null_or_undefined_namespaceFn(1));
 
 var $TypeError = TypeError;
 
 // `RequireObjectCoercible` abstract operation
 // https://tc39.es/ecma262/#sec-requireobjectcoercible
 module.exports = function (it) {
-  if (isNullOrUndefined(it)) throw new $TypeError("Can't call method on " + it);
+  // Rhino 1.7.13 throws a Java exception when coercing an undefined receiver to a string
+  if (isNullOrUndefined(it)) throw new $TypeError("Can't call method on " + (it === null ? 'null' : 'undefined'));
   return it;
 };
 
@@ -2567,10 +2987,11 @@ var SHARED = '__core-js_shared__';
 var store = module.exports = globalThis[SHARED] || defineGlobalProperty(SHARED, {});
 
 (store.versions || (store.versions = [])).push({
-  version: '3.51.0',
+  version: '3.52.0',
   mode: IS_PURE ? 'pure' : 'global',
+  // eslint-disable-next-line no-restricted-syntax -- the copyright stays readable in the sources
   copyright: '© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved.',
-  license: 'https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE',
+  license: 'https://github.com/zloirock/core-js/blob/v3.52.0/LICENSE',
   source: 'https://github.com/zloirock/core-js'
 });
 
@@ -2676,11 +3097,13 @@ module.exports = function (index, length) {
 // MODULE: ./node_modules/core-js/internals/to-indexed-object.js
 var to_indexed_object_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-// toObject with fallback for non-array-like ES3 strings
+var toObject = (to_object_namespaceFn());
 var IndexedObject = (indexed_object_namespaceFn());
 var requireObjectCoercible = (require_object_coercible_namespaceFn());
 
-module.exports = function (it) {
+// Reuse ToObject unless string indices need the legacy fallback.
+// IndexedObject itself must still accept nullish sources in Object.assign.
+module.exports = IndexedObject === Object ? toObject : function (it) {
   return IndexedObject(requireObjectCoercible(it));
 };
 
@@ -2689,7 +3112,7 @@ module.exports = function (it) {
 // MODULE: ./node_modules/core-js/internals/to-integer-or-infinity.js
 var to_integer_or_infinity_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var trunc = (math_trunc_namespaceFn());
+var trunc = (math_trunc_namespaceFn(1));
 
 // `ToIntegerOrInfinity` abstract operation
 // https://tc39.es/ecma262/#sec-tointegerorinfinity
@@ -2720,6 +3143,7 @@ module.exports = function (argument) {
 // MODULE: ./node_modules/core-js/internals/to-object.js
 var to_object_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
+var isObject = (is_object_namespaceFn());
 var requireObjectCoercible = (require_object_coercible_namespaceFn());
 
 var $Object = Object;
@@ -2727,7 +3151,10 @@ var $Object = Object;
 // `ToObject` abstract operation
 // https://tc39.es/ecma262/#sec-toobject
 module.exports = function (argument) {
-  return $Object(requireObjectCoercible(argument));
+  // Rhino can report `typeof this === 'object'` even when `this === undefined`.
+  requireObjectCoercible(argument);
+  // In Rhino < 1.9, `Object(x)` replaces a null prototype with `Object.prototype`.
+  return isObject(argument) ? argument : $Object(argument);
 };
 
 });
@@ -2751,7 +3178,7 @@ module.exports = function (input, pref) {
   if (!isObject(input) || isSymbol(input)) return input;
   var exoticToPrim = getMethod(input, TO_PRIMITIVE);
   var result;
-  if (exoticToPrim) {
+  if (exoticToPrim !== undefined) {
     if (pref === undefined) pref = 'default';
     result = call(exoticToPrim, input, pref);
     if (!isObject(result) || isSymbol(result)) return result;
@@ -2769,11 +3196,15 @@ var to_property_key_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(m
 var toPrimitive = (to_primitive_namespaceFn());
 var isSymbol = (is_symbol_namespaceFn());
 
+var $String = String;
+
 // `ToPropertyKey` abstract operation
 // https://tc39.es/ecma262/#sec-topropertykey
 module.exports = function (argument) {
   var key = toPrimitive(argument, 'string');
-  return isSymbol(key) ? key : key + '';
+  // Rhino 1.7.14 - 1.9.2 can treat a concatenated array index as a named property in Object.defineProperty.
+  // https://github.com/mozilla/rhino/issues/2600
+  return isSymbol(key) ? key : $String(key);
 };
 
 });
@@ -2795,12 +3226,26 @@ module.exports = String(test) === '[object z]';
 // MODULE: ./node_modules/core-js/internals/to-string.js
 var to_string_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
 
-var classof = (classof_namespaceFn());
+var fails = (fails_namespaceFn());
+var isObject = (is_object_namespaceFn());
+var isSymbol = (is_symbol_namespaceFn());
+var toPrimitive = (to_primitive_namespaceFn());
+var USE_SYMBOL_AS_UID = (use_symbol_as_uid_namespaceFn());
 
+var $Object = Object;
 var $String = String;
+var $TypeError = TypeError;
+
+// ChakraCore converts `Object(Symbol())` via `String()` without calling `ToPrimitive`
+var BROKEN_BOXED_SYMBOL = USE_SYMBOL_AS_UID && !fails(function () {
+  // eslint-disable-next-line es/no-symbol -- guarded by USE_SYMBOL_AS_UID
+  $String($Object(Symbol('toString detection')));
+});
 
 module.exports = function (argument) {
-  if (classof(argument) === 'Symbol') throw new TypeError('Cannot convert a Symbol value to a string');
+  if (typeof argument == 'string') return argument;
+  if (BROKEN_BOXED_SYMBOL && isObject(argument)) argument = toPrimitive(argument, 'string');
+  if (isSymbol(argument)) throw new $TypeError('Cannot convert a Symbol value to a string');
   return $String(argument);
 };
 
@@ -2832,9 +3277,32 @@ var use_symbol_as_uid_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function
 /* eslint-disable es/no-symbol -- required for testing */
 var NATIVE_SYMBOL = (symbol_constructor_detection_namespaceFn());
 
-module.exports = NATIVE_SYMBOL &&
-  !Symbol.sham &&
-  typeof Symbol.iterator == 'symbol';
+// eslint-disable-next-line unicorn/consistent-function-style -- Babel reads the typeof directive on declarations
+function canUseSymbol() {
+  '@babel/helpers - typeof';
+  return !Symbol.sham && typeof Symbol.iterator == 'symbol';
+}
+
+module.exports = NATIVE_SYMBOL && canUseSymbol();
+
+});
+
+// MODULE: ./node_modules/core-js/internals/v8-names-order-bug.js
+var v8_names_order_bug_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function(module) {
+
+var DESCRIPTORS = (descriptors_namespaceFn());
+var fails = (fails_namespaceFn());
+
+// `Object.getOwnPropertyNames` in V8 < 4.9 (Chrome < 49, Node < 6) returns dictionary keys in hash table order.
+module.exports = DESCRIPTORS && fails(function () {
+  var object = { _: 0 };
+  var keys = 'qwertyuiopasdfghjklz';
+  var index = 0;
+  while (index < keys.length) object[keys.charAt(index)] = index++;
+  delete object._;
+  // eslint-disable-next-line es/no-object-getownpropertynames -- required for testing
+  return Object.getOwnPropertyNames(object).join('') !== keys;
+});
 
 });
 
@@ -2845,7 +3313,7 @@ var DESCRIPTORS = (descriptors_namespaceFn());
 var fails = (fails_namespaceFn());
 
 // V8 ~ Chrome 36-
-// https://bugs.chromium.org/p/v8/issues/detail?id=3334
+// https://issues.chromium.org/issues/41480541
 module.exports = DESCRIPTORS && fails(function () {
   // eslint-disable-next-line es/no-object-defineproperty -- required for testing
   return Object.defineProperty(function () { /* empty */ }, 'prototype', {
@@ -2920,7 +3388,7 @@ module.exports = function (FULL_NAME, wrapper, FORCED, IS_AGGREGATE_ERROR) {
 
   var OriginalErrorPrototype = OriginalError.prototype;
 
-  // V8 9.3- bug https://bugs.chromium.org/p/v8/issues/detail?id=12006
+  // V8 9.3- bug https://issues.chromium.org/issues/42201981
   if (!IS_PURE && hasOwn(OriginalErrorPrototype, 'cause')) delete OriginalErrorPrototype.cause;
 
   if (!FORCED) return OriginalError;
@@ -2931,7 +3399,7 @@ module.exports = function (FULL_NAME, wrapper, FORCED, IS_AGGREGATE_ERROR) {
     var message = normalizeStringArgument(IS_AGGREGATE_ERROR ? b : a, undefined);
     var result = IS_AGGREGATE_ERROR ? new OriginalError(a) : new OriginalError();
     if (message !== undefined) createNonEnumerableProperty(result, 'message', message);
-    installErrorStack(result, WrappedError, result.stack, 2);
+    installErrorStack(result, WrappedError, 2);
     if (this && isPrototypeOf(OriginalErrorPrototype, this)) inheritIfRequired(result, this, WrappedError);
     if (arguments.length > OPTIONS_POSITION) installErrorCause(result, arguments[OPTIONS_POSITION]);
     return result;
@@ -2968,8 +3436,31 @@ var es_array_from_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() {
 var $ = (export_namespaceFn());
 var from = (array_from_namespaceFn());
 var checkCorrectnessOfIteration = (check_correctness_of_iteration_namespaceFn());
+var ITERATOR_RESULT_WEBKIT_BUG = (iterator_result_webkit_bug_namespaceFn());
+var fails = (fails_namespaceFn());
+var wellKnownSymbol = (well_known_symbol_namespaceFn());
 
-var INCORRECT_ITERATION = !checkCorrectnessOfIteration(function (iterable) {
+var ITERATOR = wellKnownSymbol('iterator');
+var STOP = {};
+
+// V8 ~ Chrome < 66 and Firefox < 77 lose an error of the callback when the iterator `return` is not callable.
+// It also covers V8 calling `@@iterator` of a primitive with its wrapper object: a direct check of that needs
+// a temporary method on a built-in prototype, which deoptimizes the prototype
+var LOSES_CALLBACK_ERROR = fails(function () {
+  var iterable = {};
+  // eslint-disable-next-line unicorn/no-immediate-mutation -- ES3 syntax limitation
+  iterable[ITERATOR] = function () {
+    return { next: function () { return { done: false, value: 1 }; }, 'return': 1 };
+  };
+  try {
+    // eslint-disable-next-line es/no-array-from -- required for testing
+    Array.from(iterable, function () { throw STOP; });
+  } catch (error) {
+    if (error !== STOP) throw error;
+  }
+});
+
+var INCORRECT_ITERATION = ITERATOR_RESULT_WEBKIT_BUG || LOSES_CALLBACK_ERROR || !checkCorrectnessOfIteration(function (iterable) {
   // eslint-disable-next-line es/no-array-from -- required for testing
   Array.from(iterable);
 });
@@ -3027,15 +3518,17 @@ var $ = (export_namespaceFn());
 var toObject = (to_object_namespaceFn());
 var lengthOfArrayLike = (length_of_array_like_namespaceFn());
 var setArrayLength = (array_set_length_namespaceFn());
-var doesNotExceedSafeInteger = (does_not_exceed_safe_integer_namespaceFn());
+var doesNotExceedSafeInteger = (does_not_exceed_safe_integer_namespaceFn(1));
 var fails = (fails_namespaceFn());
 
+// V8 ~ Chrome < 48, FF < 55, IE and Rhino 1.7.13
 var INCORRECT_TO_LENGTH = fails(function () {
   return [].push.call({ length: 0x100000000 }, 1) !== 4294967297;
 });
 
-// V8 <= 121 and Safari <= 15.4; FF < 23 throws InternalError
-// https://bugs.chromium.org/p/v8/issues/detail?id=12681
+// V8 <= 121, Safari 14.1 - 15.x and Rhino; FF < 23 throws InternalError
+// https://issues.chromium.org/issues/42202623
+// https://github.com/mozilla/rhino/issues/2591
 var properErrorOnNonWritableLength = function () {
   try {
     // eslint-disable-next-line es/no-object-defineproperty -- safe
@@ -3071,13 +3564,17 @@ $({ target: 'Array', proto: true, arity: 1, forced: FORCED }, {
 var es_array_sort_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() {
 
 var $ = (export_namespaceFn());
+var hasIndex = (array_has_index_namespaceFn());
+var createProperty = (create_property_namespaceFn());
+var isArray = (is_array_namespaceFn());
 var uncurryThis = (function_uncurry_this_namespaceFn());
 var aCallable = (a_callable_namespaceFn());
 var toObject = (to_object_namespaceFn());
 var lengthOfArrayLike = (length_of_array_like_namespaceFn());
-var deletePropertyOrThrow = (delete_property_or_throw_namespaceFn());
+var deletePropertyOrThrow = (delete_property_or_throw_namespaceFn(1));
 var toString = (to_string_namespaceFn());
 var fails = (fails_namespaceFn());
+var DESCRIPTORS = (descriptors_namespaceFn());
 var internalSort = (array_sort_namespaceFn());
 var arrayMethodIsStrict = (array_method_is_strict_namespaceFn());
 var FF = (environment_ff_version_namespaceFn());
@@ -3085,9 +3582,10 @@ var IE_OR_EDGE = (environment_is_ie_or_edge_namespaceFn());
 var V8 = (environment_v8_version_namespaceFn());
 var WEBKIT = (environment_webkit_version_namespaceFn());
 
+// eslint-disable-next-line es/no-object-defineproperty -- safe
+var defineProperty = Object.defineProperty;
 var test = [];
 var nativeSort = uncurryThis(test.sort);
-var push = uncurryThis(test.push);
 
 // IE8-
 var FAILS_ON_UNDEFINED = fails(function () {
@@ -3135,7 +3633,22 @@ var STABLE_SORT = !fails(function () {
   return result !== 'DGBEFHACIJK';
 });
 
-var FORCED = FAILS_ON_UNDEFINED || !FAILS_ON_NULL || !STRICT_METHOD || !STABLE_SORT;
+// https://github.com/tc39/ecma262/pull/4103
+// Firefox < 52 (in 46 - 51 with a non-numeric comparator; in 15 unconditionally),
+// Ladybird < 2026.48.0, Hermes and Rhino access index 0 for length 1
+var ACCESSES_SINGLE_ELEMENT = STABLE_SORT && DESCRIPTORS && fails(function () {
+  var noop = function () { return 0; };
+  // eslint-disable-next-line no-throw-literal -- needed for testing
+  var descriptor = { get: function () { throw 1; } };
+  var array = defineProperty([0], 0, descriptor);
+  var object = defineProperty({ length: 1 }, 0, descriptor);
+  nativeSort(array);
+  nativeSort(array, noop);
+  nativeSort(object);
+  nativeSort(object, noop);
+});
+
+var FORCED = FAILS_ON_UNDEFINED || !FAILS_ON_NULL || !STRICT_METHOD || !STABLE_SORT || ACCESSES_SINGLE_ELEMENT;
 
 var getSortCompare = function (comparefn) {
   return function (x, y) {
@@ -3156,19 +3669,36 @@ $({ target: 'Array', proto: true, forced: FORCED }, {
 
     var array = toObject(this);
 
-    if (STABLE_SORT) return comparefn === undefined ? nativeSort(array) : nativeSort(array, comparefn);
+    var arrayLength;
+    if (!STABLE_SORT || ACCESSES_SINGLE_ELEMENT) {
+      arrayLength = lengthOfArrayLike(array);
+      // https://github.com/tc39/ecma262/pull/4103
+      if (arrayLength < 2) return array;
+    }
+
+    if (STABLE_SORT && (!ACCESSES_SINGLE_ELEMENT || isArray(array))) {
+      return comparefn === undefined ? nativeSort(array) : nativeSort(array, comparefn);
+    }
 
     var items = [];
-    var arrayLength = lengthOfArrayLike(array);
-    var itemsLength, index;
+    var itemsLength = 0;
+    var index, element;
 
     for (index = 0; index < arrayLength; index++) {
-      if (index in array) push(items, array[index]);
+      if (hasIndex(array, index)) {
+        element = array[index];
+        // avoid prototype index accessors on the scratch array while keeping packed writes in the common case
+        if (hasIndex(items, itemsLength)) createProperty(items, itemsLength, element);
+        else items[itemsLength] = element;
+        itemsLength++;
+      }
     }
+
+    // Safari 5.1 does not update array `length` on `Object.defineProperty`
+    items.length = itemsLength;
 
     internalSort(items, getSortCompare(comparefn));
 
-    itemsLength = lengthOfArrayLike(items);
     index = 0;
 
     while (index < itemsLength) array[index] = items[index++];
@@ -3266,10 +3796,17 @@ var es_regexp_exec_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() 
 
 var $ = (export_namespaceFn());
 var exec = (regexp_exec_namespaceFn());
+var isCallable = (is_callable_namespaceFn());
+var getInternalState = (internal_state_namespaceFn().get);
+
+var current = /./.exec;
+
+var FORCED = current !== exec && !(isCallable(current) && getInternalState(current).patchedRegExpExec);
 
 // `RegExp.prototype.exec` method
 // https://tc39.es/ecma262/#sec-regexp.prototype.exec
-$({ target: 'RegExp', proto: true, forced: /./.exec !== exec }, {
+// do not overwrite a compatible core-js wrapper installed after `internals/regexp-exec` was cached
+$({ target: 'RegExp', proto: true, forced: FORCED }, {
   exec: exec
 });
 
@@ -3281,10 +3818,10 @@ var es_regexp_test_namespaceFn = /*#__PURE__*/__webpack_require__.cw(function() 
 // TODO: Remove from `core-js@4` since it's moved to entry points
 (es_regexp_exec_namespaceFn());
 var $ = (export_namespaceFn());
-var call = (function_call_namespaceFn());
-var isCallable = (is_callable_namespaceFn());
 var anObject = (an_object_namespaceFn());
 var toString = (to_string_namespaceFn());
+var regExpExec = (regexp_exec_abstract_namespaceFn());
+var UNSUPPORTED_DOT_ALL = (regexp_unsupported_dot_all_namespaceFn());
 
 var DELEGATES_TO_EXEC = function () {
   var execCalled = false;
@@ -3296,20 +3833,11 @@ var DELEGATES_TO_EXEC = function () {
   return re.test('abc') === true && execCalled;
 }();
 
-var nativeTest = /./.test;
-
 // `RegExp.prototype.test` method
 // https://tc39.es/ecma262/#sec-regexp.prototype.test
-$({ target: 'RegExp', proto: true, forced: !DELEGATES_TO_EXEC }, {
-  test: function (S) {
-    var R = anObject(this);
-    var string = toString(S);
-    var exec = R.exec;
-    if (!isCallable(exec)) return call(nativeTest, R, string);
-    var result = call(exec, R, string);
-    if (result === null) return false;
-    anObject(result);
-    return true;
+$({ target: 'RegExp', proto: true, forced: !DELEGATES_TO_EXEC || UNSUPPORTED_DOT_ALL }, {
+  test: function test(S) {
+    return regExpExec(anObject(this), toString(S)) !== null;
   }
 });
 
@@ -3320,20 +3848,21 @@ var es_string_iterator_namespaceFn = /*#__PURE__*/__webpack_require__.cw(functio
 
 var charAt = (string_multibyte_namespaceFn().o);
 var toString = (to_string_namespaceFn());
+var requireObjectCoercible = (require_object_coercible_namespaceFn());
 var InternalStateModule = (internal_state_namespaceFn());
 var defineIterator = (iterator_define_namespaceFn());
-var createIterResultObject = (create_iter_result_object_namespaceFn());
+var createIterResultObject = (create_iter_result_object_namespaceFn(1));
 
 var STRING_ITERATOR = 'String Iterator';
 var setInternalState = InternalStateModule.set;
 var getInternalState = InternalStateModule.getterFor(STRING_ITERATOR);
 
 // `String.prototype[@@iterator]` method
-// https://tc39.es/ecma262/#sec-string.prototype-@@iterator
+// https://tc39.es/ecma262/#sec-string.prototype-%symbol.iterator%
 defineIterator(String, 'String', function (iterated) {
   setInternalState(this, {
     type: STRING_ITERATOR,
-    string: toString(iterated),
+    string: toString(requireObjectCoercible(iterated)),
     index: 0
   });
 // `%StringIteratorPrototype%.next` method
@@ -3343,7 +3872,11 @@ defineIterator(String, 'String', function (iterated) {
   var string = state.string;
   var index = state.index;
   var point;
-  if (index >= string.length) return createIterResultObject(undefined, true);
+  if (index >= string.length) {
+    // don't keep the source string in memory
+    state.string = '';
+    return createIterResultObject(undefined, true);
+  }
   point = charAt(string, index);
   state.index += point.length;
   return createIterResultObject(point, false);
@@ -3419,7 +3952,7 @@ es_string_iterator_namespaceFn();
       throw new Error('Expected something truthy for A');
     },
     skip: function skip() {},
-    "throws": function throws(a) {
+    "throws": function _throws(a) {
       var didThrow = false;
       try {
         a();
